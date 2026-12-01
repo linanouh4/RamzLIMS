@@ -47,7 +47,7 @@ function Worksheet() {
       if(result.error) throw result.error;
       setVersion(result.data.version);
       setMessage("تم الحفظ / Saved");
-    } catch { setMessage("تعذّر الحفظ. تحققي من حالة المهمة وآخر نسخة محفوظة."); }
+    } catch { setMessage("تعذّر الحفظ. يرجى التحقق من حالة المهمة وآخر نسخة محفوظة."); }
     finally { setBusy(false); }
   }
   return <main className="p-6"><BackButton onClick={() => history.back()}/><h1 className="my-4 text-xl font-bold">الكثافة الحقلية بالجهاز الكهربائي / Electrical Density Gauge · ASTM D7830</h1>

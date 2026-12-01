@@ -158,7 +158,7 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
         ...(quote ? { p_quotation_id: quote.id, p_expected_version: quote.draft_version } : {}),
       });
       if (saveError) throw new Error(saveError.message);
-      if (data == null) throw new Error(ui("تعذر تأكيد رقم المسودة. تحققي من قائمة عروض الأسعار."));
+      if (data == null) throw new Error(ui("تعذر تأكيد رقم المسودة. يرجى التحقق من قائمة عروض الأسعار."));
       router.replace("/quotations");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : ui("تعذر حفظ المسودة."));

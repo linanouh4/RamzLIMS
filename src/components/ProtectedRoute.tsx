@@ -43,7 +43,7 @@ export default function ProtectedRoute({
         if (!isCurrent()) return;
         if (error) {
           clearSavedUser();
-          setMessage(ui("تعذر التحقق من جلسة الدخول. أعيدي المحاولة أو سجّلي الدخول مجددًا."));
+          setMessage(ui("تعذر التحقق من جلسة الدخول. يرجى إعادة المحاولة أو تسجيل الدخول مجددًا."));
           return;
         }
         if (!data.user) {
@@ -61,14 +61,14 @@ export default function ProtectedRoute({
         if (!isCurrent()) return;
         if (profileError || !profile || profile.auth_user_id !== data.user.id) {
           clearSavedUser();
-          setMessage(ui("تعذر تحميل حساب الموظف المرتبط بجلسة الدخول. راجعي مسؤول النظام للتحقق من الربط وصلاحية قراءة الحساب."));
+          setMessage(ui("تعذر تحميل حساب الموظف المرتبط بجلسة الدخول. يرجى مراجعة مسؤول النظام للتحقق من الربط وصلاحية قراءة الحساب."));
           return;
         }
 
         const role = String(profile.role || "").trim().toLowerCase();
         if (!role) {
           clearSavedUser();
-          setMessage(ui("لم يُحدّد دور لهذا الحساب. راجعي مسؤول النظام."));
+          setMessage(ui("لم يُحدّد دور لهذا الحساب. يرجى مراجعة مسؤول النظام."));
           return;
         }
 
@@ -84,14 +84,14 @@ export default function ProtectedRoute({
 
         const roles = JSON.parse(rolesKey) as string[];
         if ((adminOnly && role !== "admin") || (roles.length > 0 && !roles.includes(role))) {
-          setMessage(ui("ليس لديكِ صلاحية لفتح هذه الصفحة."));
+          setMessage(ui("فتح هذه الصفحة يتطلب صلاحية."));
           return;
         }
         setLoading(false);
       } catch {
         if (!isCurrent()) return;
         clearSavedUser();
-        setMessage(ui("تعذر التحقق من صلاحية الدخول. تحققي من الاتصال وأعيدي المحاولة."));
+        setMessage(ui("تعذر التحقق من صلاحية الدخول. يرجى التحقق من الاتصال وإعادة المحاولة."));
       }
     }
 
@@ -139,7 +139,7 @@ export default function ProtectedRoute({
         <button onClick={async () => {
           const { error } = await supabase.auth.signOut();
           if (error) {
-            setMessage(ui("تعذر إنهاء الجلسة. تحققي من الاتصال وأعيدي المحاولة."));
+            setMessage(ui("تعذر إنهاء الجلسة. يرجى التحقق من الاتصال وإعادة المحاولة."));
             return;
           }
           clearSavedUser();

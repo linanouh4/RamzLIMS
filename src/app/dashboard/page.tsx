@@ -99,6 +99,14 @@ export default function Dashboard() {
     loadDashboard(user, selectedBranchId);
   }, [selectedBranchId]);
 
+  useEffect(() => {
+    if (user?.role?.trim().toLowerCase() !== "admin") return;
+    sessionStorage.setItem(
+      "ramz.admin.clientBranch",
+      selectedBranchId === null ? "" : String(selectedBranchId)
+    );
+  }, [user, selectedBranchId]);
+
   async function loadDashboard(
     currentUser: any,
     branchFilter: number | null
@@ -496,7 +504,7 @@ export default function Dashboard() {
                   </h3>
 
                   <p className="text-sm text-gray-500 mt-1">
-                    {language === "ar" ? "اختاري الفرع لعرض بياناته" : "Select a branch to view its data"}
+                    {language === "ar" ? "اختيار الفرع لعرض بياناته" : "Select a branch to view its data"}
                   </p>
                 </div>
 
@@ -762,7 +770,7 @@ export default function Dashboard() {
 
                     <button
                       onClick={() =>
-                        router.push("/clients")
+                        router.push(selectedBranchId === null ? "/clients" : `/clients?branch=${selectedBranchId}`)
                       }
                       className="w-full text-start rounded-lg border p-3 hover:bg-blue-50"
                     >

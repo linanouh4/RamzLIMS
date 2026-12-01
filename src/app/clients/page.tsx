@@ -26,6 +26,7 @@ export default function ClientsPage() {
 
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
+  const [viewBranchId, setViewBranchId] = useState<number | null>(null);
 
   const [currentUser, setCurrentUser] =
     useState<CurrentUser | null>(null);
@@ -129,12 +130,17 @@ export default function ClientsPage() {
           "branch_id",
           current.branch_id
         );
+      } else if (String(current.role).trim().toLowerCase() === "admin") {
+        const branch = new URLSearchParams(window.location.search).get("branch")
+          ?? sessionStorage.getItem("ramz.admin.clientBranch");
+        const branchId = branch && /^[1-9]\d*$/.test(branch) ? Number(branch) : null;
+        setViewBranchId(branchId);
+        if (branchId !== null && Number.isSafeInteger(branchId)) {
+          query = query.eq("branch_id", branchId);
+        }
       }
 
-      const {
-        data,
-        error,
-      } = await query;
+      const { data, error } = await query;
 
       if (error) {
         console.error(
@@ -341,6 +347,11 @@ export default function ClientsPage() {
             <div>
               <h1 className="text-3xl font-bold">
                 {language === "ar" ? "العملاء" : "Clients"}
+                {viewBranchId !== null && (
+                  <span className="ms-2 text-sm">
+                    {tr("الفرع رقم", "Branch")} {viewBranchId}
+                  </span>
+                )}
               </h1>
 
               <p className="text-gray-500 mt-1">

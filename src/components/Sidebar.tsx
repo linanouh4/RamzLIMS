@@ -58,6 +58,7 @@ const roleLabels: Record<string, [string, string]> = {
   branch_manager: ["مدير فرع", "Branch manager"],
   quality_manager: ["مدير جودة", "Quality manager"],
   technician: ["فني", "Technician"],
+  technical_manager: ["مدير فني", "Technical manager"],
 };
 
 
@@ -71,7 +72,7 @@ if (error) throw error;
 clearSavedUser();
 router.replace("/");
 } catch {
-setLogoutError("تعذر تسجيل الخروج. تحققي من الاتصال وأعيدي المحاولة.");
+setLogoutError("تعذر تسجيل الخروج. يرجى التحقق من الاتصال وإعادة المحاولة.");
 setLoggingOut(false);
 }
 };
@@ -109,6 +110,13 @@ return (
   {roleError && <p role="alert">{roleError}</p>}
 
   <nav className="space-y-4">
+    {(role === "branch_manager" || role === "accountant" || role === "lab_manager" ||
+      (role === "admin" && Number(user?.id) === 1)) && (
+      <Link href="/branch-advances" className={linkClass("/branch-advances")}>
+        {language === "ar" ? "طلبات صرف العهدة" : "Branch advance requests"}
+      </Link>
+    )}
+
     {role === "admin" && (
       <>
         <Link href="/dashboard" className={linkClass("/dashboard")}>

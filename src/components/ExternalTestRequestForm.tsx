@@ -69,7 +69,7 @@ export function RequestFields({ fields, value, onChange, disabled = false }: {
         <span className="text-sm font-medium">{ui(field.label)}</span>
         {field.options || field.type === "boolean" ?
           <select value={value[field.key] ?? ""} disabled={disabled} onChange={event => update(event.target.value)} className={inputClass}>
-            <option value="">{ui("اختاري")}</option>
+            <option value="">{ui("يرجى الاختيار")}</option>
             {field.type === "boolean" ? <><option value="true">{ui("نعم")}</option><option value="false">{ui("لا")}</option></> :
               field.options?.map(option => <option key={option} value={option}>{ui(option)}</option>)}
           </select> : field.type === "textarea" ?
@@ -160,7 +160,7 @@ export default function ExternalTestRequestForm({ request, projectName }: {
 }
 export function printExternalForm(id: number | string, ui = (value: string) => value) {
   const source = document.getElementById(`external-request-${id}`);
-  if (!source) { alert(ui("تعذر تجهيز النموذج للطباعة. أعيدي فتح الطلب.")); return; }
+  if (!source) { alert(ui("تعذر تجهيز النموذج للطباعة. يرجى إعادة فتح الطلب.")); return; }
   const popup = window.open("", "_blank", "width=1000,height=900");
   if (!popup) { alert(ui("يرجى السماح بالنوافذ المنبثقة للطباعة.")); return; }
   popup.opener = null;

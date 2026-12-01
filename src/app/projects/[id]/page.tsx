@@ -81,7 +81,7 @@ export default function ProjectDetailsPage() {
       setChoices(items);
       setChoiceMessage(items.length ? "" : "لا توجد فحوصات عينات متاحة لهذا المشروع.");
     }).catch(() => {
-      if (active) setChoiceMessage("تعذّر تحميل فحوصات المشروع. أعيدي فتح النافذة للمحاولة.");
+      if (active) setChoiceMessage("تعذّر تحميل فحوصات المشروع. يرجى إعادة فتح النافذة للمحاولة.");
     });
     return () => { active = false; };
   }, [id, showTaskModal, linkTaskId, ui]);
@@ -91,7 +91,7 @@ export default function ProjectDetailsPage() {
       <label className="block mb-2" htmlFor="task-sample-test">{ui("فحص العينة")}</label>
       <select id="task-sample-test" className="w-full border rounded-lg p-3"
         value={sampleTestId} onChange={e => setSampleTestId(e.target.value)}>
-        <option value="">{linkTaskId === null ? ui("ربط الفحص لاحقًا") : ui("اختاري فحص العينة")}</option>
+        <option value="">{linkTaskId === null ? ui("ربط الفحص لاحقًا") : ui("اختيار فحص العينة")}</option>
         {choices.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
       </select>
       {choiceMessage && <p className="mt-1 text-sm">{ui(choiceMessage)}</p>}
@@ -145,6 +145,39 @@ export default function ProjectDetailsPage() {
   const [sampleKind, setSampleKind] = useState("");
   const [sampleQuantity, setSampleQuantity] = useState("");
   const [requestedTest, setRequestedTest] = useState("");
+
+  const [externalTests, setExternalTests] = useState<string[]>([]);
+  const [externalTestsMessage, setExternalTestsMessage] = useState("");
+
+  useEffect(() => {
+    if (!showRequestModal) return;
+
+    let active = true;
+    setExternalTests([]);
+    setExternalTestsMessage("جارٍ تحميل الاختبارات...");
+
+    void (async () => {
+      try {
+        const { data, error } = await supabase
+          .from("tests")
+          .select("test_name")
+          .order("test_name");
+
+        if (!active) return;
+        if (error) throw error;
+
+        const names = [...new Set((data ?? []).map(
+          row => String(row.test_name ?? "").trim()
+        ).filter(Boolean))];
+        setExternalTests(names);
+        setExternalTestsMessage(names.length ? "" : "لا توجد اختبارات متاحة في دليل الفحوصات.");
+      } catch {
+        if (active) setExternalTestsMessage("تعذّر تحميل الاختبارات. يرجى إغلاق النموذج وفتحه مجددًا.");
+      }
+    })();
+
+    return () => { active = false; };
+  }, [showRequestModal]);
   const [testMethod, setTestMethod] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("");
   const [requestExtras, setRequestExtras] = useState<RequestDraft>({});
@@ -245,7 +278,7 @@ export default function ProjectDetailsPage() {
 
     await loadTasks();
     } catch {
-      alert(ui("تعذر تأكيد حفظ المهمة. حدّثي القائمة قبل إعادة المحاولة."));
+      alert(ui("تعذر تأكيد حفظ المهمة. يرجى تحديث القائمة قبل إعادة المحاولة."));
     } finally {
       setSavingTask(false);
     }
@@ -261,13 +294,13 @@ export default function ProjectDetailsPage() {
         .is("sample_test_id", null).select("id").maybeSingle();
       if (error) throw error;
       if (!data) {
-        alert(ui("تعذّر الربط. تحققي من صلاحيتك وحدّثي قائمة المهام."));
+        alert(ui("تعذّر الربط. يرجى التحقق من الصلاحية وتحديث قائمة المهام."));
         return;
       }
       setLinkTaskId(null);
       await loadTasks();
     } catch {
-      alert(ui("تعذّر تأكيد ربط الفحص. حدّثي قائمة المهام."));
+      alert(ui("تعذّر تأكيد ربط الفحص. يرجى تحديث قائمة المهام."));
     } finally {
       setSavingTask(false);
     }
@@ -629,7 +662,7 @@ export default function ProjectDetailsPage() {
         reviewer.full_name || reviewer.username || "المدير الفني";
 
       if (!reviewer.signature) {
-        alert(ui("لا يوجد توقيع محفوظ لهذا المستخدم. أضيفي توقيعه من صفحة الموظفين أولًا."));
+        alert(ui("لا يوجد توقيع محفوظ لهذا المستخدم. يجب إضافة التوقيع من صفحة الموظفين أولًا."));
         return;
       }
 
@@ -726,7 +759,7 @@ export default function ProjectDetailsPage() {
       if (accepted) query = query.eq("technical_review_status", "Approved").eq("customer_approval_status", "Approved");
       const { data, error } = await query.select("id");
       if (error) throw error;
-      if (!data?.length) throw new Error(ui("لم يحفظ القرار. ربما تغيرت حالة الطلب. حدّثي الصفحة."));
+      if (!data?.length) throw new Error(ui("لم يحفظ القرار. ربما تغيرت حالة الطلب. يرجى تحديث الصفحة."));
       setDecisionRequest(null);
       await loadExternalRequests();
       alert(ui("تم حفظ قرار مدير المختبر."));
@@ -2409,14 +2442,52 @@ async function loadProject() {
 <label>{ui("رقم طلب العميل")}<input className="mt-1 block w-full rounded border p-2" type="text" value={orderNo} onChange={e => setOrderNo(e.target.value)} /></label>
 <label>{ui("تاريخ الطلب")}<input className="mt-1 block w-full rounded border p-2" type="date" value={requestDate} onChange={e => setRequestDate(e.target.value)} /></label>
 </div></fieldset>
-<fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("العينات والفحص المطلوب")}</legend><div className="grid gap-3 sm:grid-cols-2"><div className="sm:col-span-2"><RequestFields fields={requestFields.filter(field => ["sample_receiving_date"].includes(field.key))} value={requestExtras} onChange={setRequestExtras} /></div><label>{ui("فئة العينات / Sample kind *")}<input className="mt-1 block w-full rounded border p-2" type="text" value={sampleKind} onChange={e => setSampleKind(e.target.value)} /></label>
+<fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("العينات والفحص المطلوب")}</legend><div className="grid gap-3 sm:grid-cols-2"><div className="sm:col-span-2"><RequestFields fields={requestFields.filter(field => ["sample_receiving_date"].includes(field.key))} value={requestExtras} onChange={setRequestExtras} /></div><label>{ui("فئة العينات / Sample kind *")}<select className="mt-1 block w-full rounded border p-2" required
+  value={["تربة", "خرسانة", "أسفلت", "ركام", "مواد بناء"].includes(sampleKind) ? sampleKind : sampleKind ? "__other__" : ""}
+  onChange={e => setSampleKind(e.target.value === "__other__" ? "أخرى" : e.target.value)}>
+  <option value="">اختيار فئة العينات</option>
+  {["تربة", "خرسانة", "أسفلت", "ركام", "مواد بناء"].map(value => <option key={value}>{value}</option>)}
+  <option value="__other__">أخرى</option>
+</select>
+{sampleKind && !["تربة", "خرسانة", "أسفلت", "ركام", "مواد بناء"].includes(sampleKind) &&
+  <input className="mt-1 block w-full rounded border p-2" aria-label="تحديد فئة العينات"
+    value={sampleKind} onChange={e => setSampleKind(e.target.value || "أخرى")} />}</label>
 <label>{ui("عدد العينات")}<input className="mt-1 block w-full rounded border p-2" type="number" value={sampleQuantity} onChange={e => setSampleQuantity(e.target.value)} /></label>
-<label>{ui("الاختبار المطلوب *")}<input className="mt-1 block w-full rounded border p-2" type="text" value={requestedTest} onChange={e => setRequestedTest(e.target.value)} /></label>
-<label>{ui("مواصفة الاختبار")}<input className="mt-1 block w-full rounded border p-2" type="text" value={testMethod} onChange={e => setTestMethod(e.target.value)} /></label>
-<div className="sm:col-span-2"><RequestFields fields={requestFields.filter(field => ["sample_type", "sample_quantity_or_weight"].includes(field.key))} value={requestExtras} onChange={setRequestExtras} /></div></div></fieldset>
+<label>{ui("الاختبار المطلوب *")}<select required className="mt-1 block w-full rounded border p-2"
+  value={requestedTest} onChange={e => setRequestedTest(e.target.value)}>
+  <option value="" disabled>{ui(externalTestsMessage || "اختيار الاختبار المطلوب")}</option>
+  {requestedTest && !externalTests.includes(requestedTest) && (
+    <option value={requestedTest}>{requestedTest}</option>
+  )}
+  {externalTests.map(name => <option key={name} value={name}>{name}</option>)}
+</select></label>
+<label>{ui("مواصفة الاختبار")}<select className="mt-1 block w-full rounded border p-2"
+  value={["ASTM C39", "ASTM C805", "ASTM D1556", "ASTM D1557", "ASTM D1883", "ASTM D2216", "ASTM D7830", "AASHTO T 191"].includes(testMethod) ? testMethod : testMethod ? "__other__" : ""}
+  onChange={e => setTestMethod(e.target.value === "__other__" ? "أخرى" : e.target.value)}>
+  <option value="">اختيار مواصفة الاختبار</option>
+  {["ASTM C39", "ASTM C805", "ASTM D1556", "ASTM D1557", "ASTM D1883", "ASTM D2216", "ASTM D7830", "AASHTO T 191"].map(value => <option key={value}>{value}</option>)}
+  <option value="__other__">أخرى</option>
+</select>
+{testMethod && !["ASTM C39", "ASTM C805", "ASTM D1556", "ASTM D1557", "ASTM D1883", "ASTM D2216", "ASTM D7830", "AASHTO T 191"].includes(testMethod) &&
+  <input className="mt-1 block w-full rounded border p-2" aria-label="تحديد مواصفة الاختبار"
+    value={testMethod} onChange={e => setTestMethod(e.target.value || "أخرى")} />}</label>
+<div className="sm:col-span-2"><label>نوع العينات
+  <select className="mt-1 block w-full rounded border p-2"
+    value={["تربة ردم", "تربة طبيعية", "رمل", "مكعبات خرسانية", "أسطوانات خرسانية", "لبّات خرسانية", "خلطة أسفلتية", "لبّات أسفلتية", "ركام ناعم", "ركام خشن"].includes(requestExtras.sample_type ?? "") ? requestExtras.sample_type : requestExtras.sample_type ? "__other__" : ""}
+    onChange={e => setRequestExtras(previous => ({ ...previous, sample_type: e.target.value === "__other__" ? "أخرى" : e.target.value }))}>
+    <option value="">اختيار نوع العينات</option>
+    {["تربة ردم", "تربة طبيعية", "رمل", "مكعبات خرسانية", "أسطوانات خرسانية", "لبّات خرسانية", "خلطة أسفلتية", "لبّات أسفلتية", "ركام ناعم", "ركام خشن"].map(value => <option key={value}>{value}</option>)}
+    <option value="__other__">أخرى</option>
+  </select>
+  {requestExtras.sample_type && !["تربة ردم", "تربة طبيعية", "رمل", "مكعبات خرسانية", "أسطوانات خرسانية", "لبّات خرسانية", "خلطة أسفلتية", "لبّات أسفلتية", "ركام ناعم", "ركام خشن"].includes(requestExtras.sample_type) &&
+    <input className="mt-1 block w-full rounded border p-2" aria-label="تحديد نوع العينات"
+      value={requestExtras.sample_type}
+      onChange={e => setRequestExtras(previous => ({ ...previous, sample_type: e.target.value || "أخرى" }))} />}
+</label>
+<RequestFields fields={requestFields.filter(field => field.key === "sample_quantity_or_weight")} value={requestExtras} onChange={setRequestExtras} /></div></div></fieldset>
 <fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("المراجعة الفنية عند الاستلام")}</legend><div className="grid gap-3 sm:grid-cols-2"><div className="sm:col-span-2"><p className="mb-3 text-sm">{ui("يستكمل المدير الفني هذه البيانات ويوقّع المراجعة بعد حفظ الطلب.")}</p>
 <RequestFields fields={reviewFields} value={creationReview} onChange={setCreationReview} disabled={savingRequest || currentUser?.role !== "technical_manager"} /></div></div></fieldset>
-<fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("تسليم النتائج والمسائل المالية")}</legend><div className="grid gap-3 sm:grid-cols-2"><div className="sm:col-span-2"><RequestFields fields={requestFields.filter(field => ["sample_code", "results_delivery_date", "results_delivery_method"].includes(field.key))} value={requestExtras} onChange={setRequestExtras} /></div><label>{ui("طريقة الدفع")}<select className="mt-1 block w-full rounded border p-2" value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value)}><option value="">{ui("اختاري")}</option><option value="Cash">{ui("نقدي")}</option><option value="Check">{ui("شيك")}</option><option value="Bank Transfer">{ui("تحويل بنكي")}</option><option value="Account">{ui("على الحساب")}</option></select></label></div></fieldset>
+<fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("تسليم النتائج والمسائل المالية")}</legend><div className="grid gap-3 sm:grid-cols-2"><div className="sm:col-span-2"><RequestFields fields={requestFields.filter(field => ["sample_code", "results_delivery_date", "results_delivery_method"].includes(field.key))} value={requestExtras} onChange={setRequestExtras} /></div><label>{ui("طريقة الدفع")}<select className="mt-1 block w-full rounded border p-2" value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value)}><option value="">{ui("يرجى الاختيار")}</option><option value="Cash">{ui("نقدي")}</option><option value="Check">{ui("شيك")}</option><option value="Bank Transfer">{ui("تحويل بنكي")}</option><option value="Account">{ui("على الحساب")}</option></select></label></div></fieldset>
 <fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("موافقة العميل وقرار مدير المختبر")}</legend><div className="grid gap-3 sm:grid-cols-2"><p>{ui("موافقة العميل أو ممثله المخوّل")}<br/><small>{ui("توقيع من الرابط، أو توثيق موافقة واتساب/بريد أو أمر شراء بعد حفظ الطلب.")}</small></p><p>{ui("قرار مدير المختبر")}<br/><small>{ui("مقبول للتنفيذ / مرفوض / معلق حتى استكمال البيانات.")}</small></p></div></fieldset>
             {/* BUTTONS */}
 
@@ -2469,7 +2540,7 @@ async function loadProject() {
             <h2 id="decision-title" className="mb-5 text-xl font-bold">{ui("قرار مدير المختبر —")} {decisionRequest.request_no}</h2>
             <label className="block">{ui("قرار التنفيذ")}
               <select value={executionDecision} disabled={approvingLabManager !== null} onChange={e => setExecutionDecision(e.target.value)} className="mt-2 w-full rounded-lg border p-3">
-                <option value="">{ui("اختاري القرار")}</option>
+                <option value="">{ui("اختيار القرار")}</option>
                 <option value="مقبول للتنفيذ">{ui("مقبول للتنفيذ")}</option><option value="مرفوض">{ui("مرفوض")}</option><option value="معلق حتى استكمال بيانات">{ui("معلق حتى استكمال بيانات")}</option>
               </select>
             </label>

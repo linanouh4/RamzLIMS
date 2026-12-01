@@ -79,7 +79,7 @@ function QuotationList() {
         if (queryError) throw queryError;
         if (active) setQuotes(data ?? []);
       } catch {
-        if (active) setError(ui("تعذر تحميل عروض الأسعار. أعيدي المحاولة."));
+        if (active) setError(ui("تعذر تحميل عروض الأسعار. يرجى إعادة المحاولة."));
       } finally {
         if (active) setLoading(false);
       }

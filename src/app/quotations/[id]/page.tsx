@@ -127,7 +127,7 @@ function Details() {
 
     if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
         file.size === 0 || file.size > 5 * 1024 * 1024) {
-      setError(ui("اختاري صورة ختم PNG أو JPG أو WebP بحجم أقصاه 5 MB."));
+      setError(ui("يرجى اختيار صورة ختم بصيغة PNG أو JPG أو WebP بحجم أقصاه 5 MB."));
       return;
     }
 
@@ -146,7 +146,7 @@ function Details() {
       await image.decode();
       if (run === stampRun.current) setStamp({ quoteId: id, data });
     } catch {
-      if (run === stampRun.current) setError(ui("تعذرت قراءة صورة الختم. اختاري صورة أخرى."));
+      if (run === stampRun.current) setError(ui("تعذرت قراءة صورة الختم. يرجى اختيار صورة أخرى."));
     } finally {
       if (run === stampRun.current) setReadingStamp(false);
     }
@@ -173,7 +173,7 @@ function Details() {
     }
 
     void load().catch(() => {
-      if (active) setError(ui("تعذر تحميل العرض. أعيدي فتح الصفحة."));
+      if (active) setError(ui("تعذر تحميل العرض. يرجى إعادة فتح الصفحة."));
     });
     return () => { active = false; };
   }, [id]);
@@ -191,7 +191,7 @@ function Details() {
   async function approve(q: SavedQuote) {
     if (!canApprove || busy || q.status !== "Draft") return;
     if (readingStamp || stamp.quoteId !== id || !stamp.data) {
-      setError(ui("اختاري ختم الشركة وانتظري ظهور معاينته قبل الاعتماد."));
+      setError(ui("يرجى اختيار ختم الشركة وانتظار ظهور المعاينة قبل الاعتماد."));
       return;
     }
     if (!window.confirm("اعتماد العرض " + q.quote_no + " للعميل " + q.customer_name + " نهائيًا؟")) return;
@@ -252,7 +252,7 @@ function Details() {
           >
             {busy ? ui("جارٍ الاعتماد…") :
              readingStamp ? ui("جارٍ تجهيز الختم…") :
-             stamp.quoteId === id && stamp.data ? ui("اعتماد العرض") : ui("اختاري الختم أولًا")}
+             stamp.quoteId === id && stamp.data ? ui("اعتماد العرض") : ui("يجب اختيار الختم أولًا")}
           </button>
         </section>
       )}

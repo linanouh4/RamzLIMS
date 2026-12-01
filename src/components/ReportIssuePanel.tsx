@@ -91,12 +91,12 @@ export default function ReportIssuePanel({sampleId,approved}:{sampleId:number;ap
       <button type="button" className={btn} disabled={!file||!number.trim()||!pages.trim()} onClick={makePreview}>{t("تجهيز المعاينة","Prepare preview")}</button>
     </fieldset>
     {preview && <div className="mt-4 space-y-3">
-      <p>{t("راجعي النتائج والختم والتوقيع وموضع الرمز في النسختين.","Check the results, stamp, signatures and QR placement in both previews.")}</p>
+      <p>{t("يرجى مراجعة النتائج والختم والتوقيع وموضع الرمز في النسختين.","Check the results, stamp, signatures and QR placement in both previews.")}</p>
       <div className="flex gap-5"><a className="underline" href={preview.resultsUrl} target="_blank" rel="noreferrer">{t("معاينة ما يراه العميل","Preview customer copy")}</a>
       <a className="underline" href={preview.fullUrl} target="_blank" rel="noreferrer">{t("معاينة الملف الكامل","Preview complete PDF")}</a></div>
       <label className="block"><input type="checkbox" checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/> {t("راجعت الصفحات وأوافق على إتاحتها لحامل الرمز.","I reviewed the selected pages and approve sharing them with the QR holder.")}</label>
       {!isPublishable(preview.origin) && <p>{t("المعاينة المحلية جاهزة. للإصدار استخدمي عنوان المختبر المنشور عبر HTTPS.","Preview ready. Issue from the laboratory’s published HTTPS address.")}</p>}
-      {!approved && <p>{t("احفظي اعتماد التقرير وحدّثي الصفحة قبل الإصدار.","Save the report approval and refresh before issuing.")}</p>}
+      {!approved && <p>{t("يرجى حفظ اعتماد التقرير وتحديث الصفحة قبل الإصدار.","Save the report approval and refresh before issuing.")}</p>}
       <button className={btn} disabled={busy||!approved||!reviewed||!isPublishable(preview.origin)} onClick={publish}>{issue?t("إصدار نسخة تحل محل السابقة","Issue replacement"):t("اعتماد وإصدار PDF","Approve and issue PDF")}</button>
     </div>}
     {busy && <p role="status">{t("جارٍ التنفيذ…","Working…")}</p>}

@@ -897,7 +897,7 @@ return;
 await loadResults(currentUser);
 alert(ui("تم اعتماد نتيجة الفحص فنياً."));
 } catch {
-alert(ui("تعذّر تأكيد الحفظ. حدّثي الصفحة للتحقق من حالة المراجعة."));
+alert(ui("تعذّر تأكيد الحفظ. يرجى تحديث الصفحة للتحقق من حالة المراجعة."));
 } finally {
 setReviewingId(null);
 }

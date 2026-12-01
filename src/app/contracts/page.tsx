@@ -791,7 +791,7 @@ export default function ContractsPage() {
       }
 
       if (!signingData?.signing_token) {
-        throw new Error(ui("لم يتم إنشاء رمز التوقيع. تحققي من إعدادات جدول contract_signing في Supabase."));
+        throw new Error(ui("لم يتم إنشاء رمز التوقيع. يرجى التحقق من إعدادات جدول contract_signing في Supabase."));
       }
 
       const link =
@@ -819,7 +819,7 @@ async function printContract(contract: Contract) {
 
   if (!printWindow) {
     setError(
-      ui("تعذر فتح نافذة الطباعة. تأكدي من السماح بالنوافذ المنبثقة.")
+      ui("تعذر فتح نافذة الطباعة. يرجى السماح بالنوافذ المنبثقة.")
     );
     return;
   }
