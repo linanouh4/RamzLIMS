@@ -299,8 +299,16 @@ export default function Home() {
   };
 
   return (
-    <main className="min-h-screen bg-slate-100 flex items-center justify-center">
-      <div className="bg-white rounded-2xl shadow-xl p-10 w-[400px]">
+    <main className="ramz-login min-h-screen flex items-center justify-center">
+      <div className="ramz-login-card rounded-2xl bg-white shadow-xl">
+        {/* The company name is rendered as text below for both languages. */}
+        <img
+          src="/ramz-company-logo.png"
+          alt=""
+          width={1600}
+          height={1307}
+          className="ramz-login-logo"
+        />
 
         {/* ================================================= */}
         {/* Logo / Title */}

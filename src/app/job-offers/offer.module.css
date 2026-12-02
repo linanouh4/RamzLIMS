@@ -1,0 +1,87 @@
+.page {
+  display: grid;
+  gap: 1.5rem;
+  width: 100%;
+  max-width: 86rem;
+  padding: clamp(.75rem, 3vw, 1.75rem);
+  margin-inline: auto;
+}
+.language {
+  padding: .45rem .8rem;
+  border: 1px solid #bdcde2;
+  border-radius: .5rem;
+  background: white;
+  color: #203d68;
+}
+.language[aria-pressed="true"] {
+  color: white;
+  background: #244c95;
+  border-color: #244c95;
+}
+.paper {
+  align-self: start;
+  width: 100%;
+  max-width: 210mm;
+  margin-inline: auto;
+  padding: clamp(1rem, 3vw, 2rem);
+  color: #131730;
+  background: white;
+  border: 1px solid #d8e1ed;
+  border-radius: .75rem;
+  font: 11pt/1.4 Arial, sans-serif;
+}
+.header {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  border-block-end: 2px solid #2956a9;
+  padding-block-end: .8rem;
+}
+.emblem { flex: 0 0 4.5rem; height: 2.75rem; overflow: hidden; }
+.emblem img { width: 100%; height: auto; display: block; }
+.company { margin: 0; color: #415774; font-weight: 700; }
+.header h1 { margin: .18rem 0 0; font-size: 20pt; font-weight: 700; }
+.date { display: flex; flex-wrap: wrap; gap: .6rem; margin-block: 1rem; }
+.table { border-collapse: collapse; table-layout: fixed; width: 100%; }
+.table th, .table td {
+  border: 1px solid #bdcde2;
+  padding: .38rem .6rem;
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.table th { width: 35%; background: #eef5fc; font-weight: 700; }
+.table td { white-space: pre-wrap; }
+.remarks td { height: 4rem; }
+.acceptance { margin-block-start: 1rem; }
+.acceptanceTitle { margin: 0 0 .45rem; font-weight: 700; }
+.signatureGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.signatureGrid span {
+  min-height: 1.65rem;
+  overflow-wrap: anywhere;
+  border-block-end: 1px solid #8398b4;
+  display: block;
+}
+
+@media screen and (min-width: 70rem) {
+  .page { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+}
+@media print {
+  @page ramzJobOffer { size: A4 portrait; margin: 15mm; }
+  .controls { display: none !important; }
+  .page { page: ramzJobOffer; display: block; max-width: none; padding: 0; }
+  .paper {
+    max-width: none;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    print-color-adjust: exact;
+  }
+  .header, .table tr, .acceptance { break-inside: avoid; }
+}
+
+.signature { max-width: 9rem; max-height: 3rem; object-fit: contain; }
+.publicPage { padding: 1rem; }
+@media print {
+  .publicPage { page: ramzJobOffer; padding: 0; }
+}

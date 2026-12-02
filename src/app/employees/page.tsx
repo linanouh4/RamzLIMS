@@ -1,4 +1,5 @@
 "use client";
+import { useLanguage } from "@/components/LanguageProvider";
 
 import BackButton from "@/components/BackButton";
 import { useUiText } from "@/lib/uiText";
@@ -8,6 +9,7 @@ import { supabase } from "@/lib/supabase";
 
 const roles = ["admin", "lab", "reception", "technician"];
 export default function Employees() {
+  const { language } = useLanguage();
   const ui = useUiText();
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -193,7 +195,7 @@ async function deleteUser(id: number) {
       <main className="min-h-screen bg-gray-100 p-8">
         <div className="flex flex-col gap-6 mb-8 md:flex-row md:justify-between md:items-end">
           <div className="flex items-center gap-3">
-            <BackButton onClick={() => window.history.back()} />
+            <BackButton href="/dashboard" replace />
             <div>
               <h1 className="text-3xl font-bold">{ui("Users")}</h1>
               <p className="text-gray-500 mt-2">
@@ -235,6 +237,9 @@ async function deleteUser(id: number) {
                     <td className="p-4 capitalize">{ui(user.role)}</td>
                     <td className="p-4">
                       <div className="flex flex-wrap gap-2">
+                        <a href={`/employee-duties?employee=${user.id}`} className="rounded-lg border border-blue-200 px-3 py-2 text-blue-800">
+  {language === "ar" ? "المهام الوظيفية" : "Job duties"}
+</a>
                         <button
                           onClick={() => openEditModal(user)}
                           className="bg-yellow-500 hover:bg-yellow-600 text-white px-3 py-2 rounded-lg"

@@ -455,15 +455,15 @@ export default function Dashboard() {
 
   return (
     <ProtectedRoute>
-      <main dir={language === "ar" ? "rtl" : "ltr"} className="flex min-h-screen bg-gray-100">
+      <main dir={language === "ar" ? "rtl" : "ltr"} className="ramz-dashboard flex min-h-screen flex-col lg:flex-row">
 
         <Sidebar user={user} />
 
-        <section className="flex-1 p-8">
+        <section className="ramz-dashboard-content min-w-0 flex-1 p-4 sm:p-8">
 
           {/* HEADER */}
 
-          <div className="flex justify-between items-start mb-8">
+          <div className="ramz-dashboard-hero mb-6 flex flex-wrap items-start justify-between gap-4">
 
             <div>
 
@@ -472,7 +472,7 @@ export default function Dashboard() {
               </h2>
 
               {user && (
-                <p className="text-gray-500 mt-2">
+                <p className="mt-2 text-slate-200">
                   {language === "ar" ? "مرحبًا" : "Welcome"} {user.full_name} | {language === "ar" ? "الدور" : "Role"}:{" "}
                   {ui(user.role)}
                 </p>
@@ -482,7 +482,7 @@ export default function Dashboard() {
 
             <button
               onClick={logout}
-              className="bg-red-600 hover:bg-red-700 text-white px-5 py-2 rounded-lg"
+              className="rounded-lg border border-white/40 px-4 py-2 text-white hover:bg-white/10"
             >
               {language === "ar" ? "تسجيل الخروج" : "Logout"}
             </button>
@@ -494,7 +494,7 @@ export default function Dashboard() {
           {/* ============================= */}
 
           {isAdmin && (
-            <div className="bg-white rounded-xl shadow p-5 mb-8">
+            <div className="ramz-branch-filter ramz-panel mb-6 rounded-2xl bg-white p-5">
 
               <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
 
@@ -561,7 +561,7 @@ export default function Dashboard() {
           {/* ============================= */}
 
           {isBranchManager && (
-            <div className="bg-white rounded-xl shadow p-5 mb-8">
+            <div className="ramz-panel mb-6 rounded-2xl bg-white p-5">
 
               <div className="flex items-center gap-3">
 
@@ -602,9 +602,9 @@ export default function Dashboard() {
               {/* COUNTS */}
               {/* ============================= */}
 
-              <div className="grid grid-cols-2 xl:grid-cols-5 gap-6">
+              <div className="ramz-metrics grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
 
-                <div className="bg-white rounded-xl shadow p-6">
+                <div className="ramz-panel rounded-2xl bg-white p-4 sm:p-6">
 
                   <h3 className="text-gray-500 text-sm">
                     {ui("👥 Clients")}
@@ -616,7 +616,7 @@ export default function Dashboard() {
 
                 </div>
 
-                <div className="bg-white rounded-xl shadow p-6">
+                <div className="ramz-panel rounded-2xl bg-white p-4 sm:p-6">
 
                   <h3 className="text-gray-500 text-sm">
                     {ui("📁 Projects")}
@@ -628,7 +628,7 @@ export default function Dashboard() {
 
                 </div>
 
-                <div className="bg-white rounded-xl shadow p-6">
+                <div className="ramz-panel rounded-2xl bg-white p-4 sm:p-6">
 
                   <h3 className="text-gray-500 text-sm">
                     {ui("🧪 Samples")}
@@ -640,7 +640,7 @@ export default function Dashboard() {
 
                 </div>
 
-                <div className="bg-white rounded-xl shadow p-6">
+                <div className="ramz-panel rounded-2xl bg-white p-4 sm:p-6">
 
                   <h3 className="text-gray-500 text-sm">
                     {ui("🔬 Tests")}
@@ -652,7 +652,7 @@ export default function Dashboard() {
 
                 </div>
 
-                <div className="bg-white rounded-xl shadow p-6">
+                <div className="ramz-panel rounded-2xl bg-white p-4 sm:p-6">
 
                   <h3 className="text-gray-500 text-sm">
                     {ui("⏳ Pending")}
@@ -674,7 +674,7 @@ export default function Dashboard() {
 
                 {/* RECENT SAMPLES */}
 
-                <div className="bg-white rounded-xl shadow p-6">
+                <div className="ramz-panel rounded-2xl bg-white p-4 sm:p-6">
 
                   <div className="flex items-center justify-between mb-4">
 
@@ -751,7 +751,7 @@ export default function Dashboard() {
 
                 {/* QUICK ACTIONS */}
 
-                <div className="bg-white rounded-xl shadow p-6">
+                <div className="ramz-panel rounded-2xl bg-white p-4 sm:p-6">
 
                   <h3 className="text-xl font-bold mb-4">
                     {ui("Quick Actions")}

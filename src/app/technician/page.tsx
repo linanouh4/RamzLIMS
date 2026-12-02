@@ -280,7 +280,7 @@ setTimeout(() => {
 }
 return (
   <ProtectedRoute>
-    <main className="flex min-h-screen bg-gray-100">
+    <main className="ramz-dashboard flex min-h-screen flex-col lg:flex-row">
 
       <Sidebar user={user} />
 
