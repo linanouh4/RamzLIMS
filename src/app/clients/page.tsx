@@ -455,7 +455,7 @@ export default function ClientsPage() {
 
                 <tr>
                   <th className="p-4 text-start">
-                    {language === "ar" ? "المعرّف" : "ID"}
+                    {tr("رقم العميل", "Client number")}
                   </th>
 
                   <th className="p-4 text-start">
@@ -510,7 +510,7 @@ export default function ClientsPage() {
                       >
 
                         <td className="p-4">
-                          {client.id}
+                          {client.client_number || "—"}
                         </td>
 
                         <td className="p-4 font-medium">

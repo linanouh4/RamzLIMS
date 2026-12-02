@@ -12,6 +12,7 @@ type Client = {
   city: string;
   email: string;
   address: string;
+  client_number?: string | null;
   national_id?: string;
   commercial_registration?: string;
   contact_person?: string;
@@ -38,6 +39,7 @@ export default function AddClientModal({
   const { language } = useLanguage();
   const tr = (ar: string, en: string) => language === "ar" ? ar : en;
   const [clientName, setClientName] = useState("");
+  const [clientNumber, setClientNumber] = useState("");
   const [nationalId, setNationalId] = useState("");
   const [registration, setRegistration] = useState("");
   const [phone, setPhone] = useState("");
@@ -51,6 +53,7 @@ export default function AddClientModal({
   useEffect(() => {
     if (client) {
       setClientName(client.client_name || "");
+      setClientNumber(client.client_number || "");
       setNationalId(client.national_id || "");
       setRegistration(client.commercial_registration || "");
       setPhone(client.phone || "");
@@ -66,6 +69,7 @@ export default function AddClientModal({
 
   function clearForm() {
     setClientName("");
+    setClientNumber("");
     setNationalId("");
     setRegistration("");
     setPhone("");
@@ -79,6 +83,11 @@ export default function AddClientModal({
   if (!open) return null;
 
   async function saveClient() {
+    const number = clientNumber.trim();
+    if ((!client || number) && !/^[0-9]{1,30}$/.test(number)) {
+      alert(tr("يرجى إدخال رقم العميل بالأرقام من 0 إلى 9.", "Please enter a client number using digits 0–9."));
+      return;
+    }
     if (!clientName.trim()) {
       alert(tr("يرجى إدخال اسم العميل.", "Please enter the client name."));
       return;
@@ -119,6 +128,7 @@ export default function AddClientModal({
           .from("clients")
           .update({
             client_name: clientName.trim(),
+            client_number: number || null,
             national_id: nationalId.trim() || null,
             commercial_registration: registration.trim() || null,
             phone: phone.trim(),
@@ -146,6 +156,7 @@ export default function AddClientModal({
           .insert([
             {
               client_name: clientName.trim(),
+              client_number: number || null,
               national_id: nationalId.trim() || null,
             commercial_registration: registration.trim() || null,
             phone: phone.trim(),
@@ -203,6 +214,16 @@ export default function AddClientModal({
         </h2>
 
         <div className="grid grid-cols-2 gap-4">
+
+          <input
+            className="border border-gray-300 rounded-lg p-3 text-black"
+            aria-label={tr("رقم العميل", "Client number")}
+            placeholder={tr("رقم العميل", "Client number")}
+            inputMode="numeric"
+            maxLength={30}
+            value={clientNumber}
+            onChange={(e) => setClientNumber(e.target.value)}
+          />
 
           <input
             className="border border-gray-300 rounded-lg p-3 text-black"

@@ -313,3 +313,104 @@ body {
     color: var(--ramz-muted);
   }
 }
+
+/* RamzLIMS cool blue theme */
+@media screen {
+  :root {
+    --ramz-canvas: #f1f5fa;
+    --ramz-line: #d4e0ed;
+    --ramz-ink: #20344d;
+    --ramz-muted: #516982;
+  }
+
+  body, .ramz-dashboard {
+    background: var(--ramz-canvas);
+    color: var(--ramz-ink);
+  }
+
+  .ramz-dashboard-hero {
+    background: linear-gradient(110deg, #2e4c70, #3d628c);
+    color: #f5faff;
+  }
+
+  .ramz-dashboard-hero :is(h1, p, button, a) {
+    color: #f5faff;
+  }
+
+  .ramz-dashboard .ramz-panel {
+    border-color: var(--ramz-line);
+  }
+
+  .ramz-dashboard .ramz-metrics .ramz-panel {
+    border-block-start-color: #7297bd;
+  }
+
+  .ramz-dashboard .ramz-branch-filter > div:last-child {
+    background: #e1edf9;
+    color: #264b75;
+  }
+
+  .ramz-sidebar {
+    background: #293f5b;
+    color: #edf5fd;
+    border-inline-end-color: #395776;
+  }
+
+  .ramz-sidebar .ramz-profile {
+    background: #344e6c;
+    color: #f5faff;
+  }
+
+  .ramz-sidebar .ramz-profile > strong {
+    color: #f5faff;
+  }
+
+  .ramz-sidebar .ramz-profile > small,
+  .ramz-sidebar .ramz-profile label span,
+  .ramz-sidebar .ramz-nav-group h2 {
+    color: #c8dcf0;
+  }
+
+  .ramz-sidebar .ramz-nav-group h2 {
+    font-size: 1.05rem;
+    font-weight: 750;
+  }
+
+  .ramz-sidebar .ramz-nav-group a {
+    color: #edf5fd;
+    font-size: 1.05rem;
+    min-height: 2.7rem;
+  }
+
+  .ramz-sidebar .ramz-nav-group a span {
+    color: #b6daf9;
+  }
+
+  .ramz-sidebar .ramz-nav-group a:hover,
+  .ramz-sidebar .ramz-nav-group a.is-active {
+    background: #3b587b;
+    color: #fff;
+  }
+
+  .ramz-sidebar .ramz-nav-group a.is-active {
+    box-shadow: inset 0 -2px #a9d4f6;
+  }
+
+  .ramz-sidebar-footer,
+  .ramz-sidebar-footer button,
+  .ramz-menu-toggle {
+    border-color: #6a86a4;
+  }
+
+  .ramz-sidebar :is(a, button, select):focus-visible {
+    outline-color: #b6daf9;
+  }
+
+  .ramz-login {
+    background: radial-gradient(ellipse at top, #dce9f7, var(--ramz-canvas) 68%);
+  }
+
+  .ramz-login-card {
+    border-top-color: #5078a5;
+  }
+}

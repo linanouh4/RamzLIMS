@@ -113,6 +113,24 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
       }))
     : [newLine(1)]);
   const [testNames, setTestNames] = useState<string[]>([]);
+  const needsNumberingClient = !quote && canCreate && user?.branch_id == null;
+  const [numberingClients, setNumberingClients] = useState<
+    { id: number; client_name: string; branch_id: number }[]
+  >([]);
+  const [numberingClientsError, setNumberingClientsError] = useState(false);
+
+  useEffect(() => {
+    if (!needsNumberingClient) return;
+    let active = true;
+    void supabase.from("clients").select("id, client_name, branch_id")
+      .not("branch_id", "is", null).order("client_name")
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) setNumberingClientsError(true);
+        else setNumberingClients(data ?? []);
+      });
+    return () => { active = false; };
+  }, [needsNumberingClient]);
   useEffect(() => {
     let active = true;
     void supabase.from("tests").select("test_name").order("test_name").then(({ data }) => {
@@ -139,6 +157,15 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
     const header = Object.fromEntries(headerFields.map(field =>
       [field.name, String(form.get(field.name) ?? "").trim()]
     ));
+    header.quote_no = quote?.quote_no || "AUTO";
+    const selectedClientId = needsNumberingClient
+      ? String(form.get("numbering_client") ?? "")
+      : "";
+    const numberingClient = numberingClients.find(client => String(client.id) === selectedClientId);
+    if (needsNumberingClient && !numberingClient) {
+      setError(ui("يرجى اختيار عميل مرتبط بفرع لتحديد رقم العرض."));
+      return;
+    }
     const items = lines.map(line => ({
       test_name: line.test_name.trim(),
       unit: line.unit.trim(),
@@ -153,7 +180,7 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
     setError("");
     try {
       const { data, error: saveError } = await supabase.rpc(quote ? "update_quotation_draft" : "create_quotation_draft", {
-        p_header: { ...header, client_id: quote?.client_id ?? null, project_id: quote?.project_id ?? null },
+        p_header: { ...header, client_id: quote?.client_id ?? numberingClient?.id ?? null, project_id: quote?.project_id ?? null },
         p_items: items,
         ...(quote ? { p_quotation_id: quote.id, p_expected_version: quote.draft_version } : {}),
       });
@@ -191,7 +218,26 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
             <section className="rounded-xl bg-white p-5 shadow">
               <h2 className="mb-4 text-lg font-bold">{ui("بيانات العرض والعميل")}</h2>
               <div className="grid gap-4 md:grid-cols-2">
-                {headerFields.map(field => (
+                {needsNumberingClient && (
+                  <label>
+                    {ui("عميل الفرع لتحديد تسلسل العرض")} *
+                    <select name="numbering_client" required className={inputClass}>
+                      <option value="">{ui("اختيار عميل مرتبط بفرع")}</option>
+                      {numberingClients.map(client => (
+                        <option key={client.id} value={client.id}>
+                          {client.client_name} · {ui("الفرع")} {client.branch_id}
+                        </option>
+                      ))}
+                    </select>
+                    {numberingClientsError && <span role="alert">{ui("تعذّر تحميل عملاء الفروع.")}</span>}
+                  </label>
+                )}
+                <label>
+                  {ui("رقم عرض السعر")}
+                  <input className={inputClass} readOnly dir="auto"
+                    value={quote?.quote_no ?? ui("يُحدّد تلقائيًا عند الحفظ")} />
+                </label>
+                {headerFields.filter(field => field.name !== "quote_no").map(field => (
                   <label key={field.name}>
                     {ui(field.label)}{field.required ? " *" : ""}
                     <input
