@@ -11,6 +11,7 @@ import { supabase } from "@/lib/supabase";
 
 type Contract = {
   id: number;
+  branch_id: number | null;
   contract_number: string | null;
   contract_name: string | null;
   start_date: string | null;
@@ -59,8 +60,16 @@ type CurrentUser = {
   id: number;
   full_name: string;
   role: string;
+  branch_id: number | null;
   signature: string | null;
 };
+
+function canApproveCompanyContract(user: CurrentUser, branchId: number | null) {
+  const role = user.role.trim().toLowerCase();
+  return (user.id === 1 && role === "admin") ||
+    (user.id === 4 && role === "technical_manager" &&
+      user.branch_id === 1 && branchId === 1);
+}
 
 function getClient(client: Contract["clients"] | null | undefined) {
   if (Array.isArray(client)) {
@@ -255,7 +264,7 @@ export default function ContractApprovalAdminPage() {
 
       const { data: userData, error: userError } = await supabase
         .from("users")
-        .select("id, full_name, role, signature")
+        .select("id, full_name, role, signature, branch_id")
         .eq("id", savedUser.id)
         .single();
 
@@ -265,11 +274,12 @@ export default function ContractApprovalAdminPage() {
         id: Number(userData.id),
         full_name: String(userData.full_name || ""),
         role: String(userData.role || ""),
+        branch_id: userData.branch_id == null ? null : Number(userData.branch_id),
         signature: userData.signature || null,
       };
       setCurrentUser(user);
 
-      if (Number(user.id) !== 1 || user.role.trim().toLowerCase() !== "admin") {
+      if (!canApproveCompanyContract(user, 1)) {
         setError(ui("هذه الصفحة مخصصة لمدير المختبر فقط."));
         return;
       }
@@ -279,6 +289,7 @@ export default function ContractApprovalAdminPage() {
         .select(`
           id,
           contract_number,
+          branch_id,
           contract_name,
           start_date,
           end_date,
@@ -297,6 +308,10 @@ export default function ContractApprovalAdminPage() {
         .single();
 
       if (contractError) throw contractError;
+      if (!canApproveCompanyContract(user, contractData.branch_id)) {
+        setError(ui("لا تملك صلاحية اعتماد عقد هذا الفرع."));
+        return;
+      }
 
       const { data: signingData, error: signingError } = await supabase
         .from("contract_signing")
@@ -396,7 +411,7 @@ export default function ContractApprovalAdminPage() {
 
     if (saving) return;
 
-    if (Number(currentUser.id) !== 1 || currentUser.role.trim().toLowerCase() !== "admin") {
+    if (!canApproveCompanyContract(currentUser, contract.branch_id)) {
       setError(ui("ليس لديك صلاحية اعتماد العقود."));
       return;
     }
@@ -545,7 +560,7 @@ export default function ContractApprovalAdminPage() {
   if (!contract || !signing || !currentUser) return null;
 
   const client = getClient(contract.clients);
-  const isLabManager = Number(currentUser.id) === 1 && currentUser.role.trim().toLowerCase() === "admin";
+  const isLabManager = canApproveCompanyContract(currentUser, contract.branch_id);
   const isPending = signing.status === "Pending Ramz Approval";
   const isFinalized = signing.status === "Finalized";
 

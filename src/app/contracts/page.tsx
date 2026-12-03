@@ -263,14 +263,10 @@ export default function ContractsPage() {
         status,
         verification_code,
         customer_signed_by,
-        customer_signature,
-        customer_stamp_url,
         sent_at,
         opened_at,
         customer_signed_at,
         approved_by,
-        ramz_signature,
-        ramz_stamp_url,
         approved_at,
         ramz_signed_at,
         ramz_stamped_at,
@@ -411,7 +407,7 @@ export default function ContractsPage() {
       case "Customer Signed":
         return "تم توقيع العميل";
       case "Pending Ramz Approval":
-        return "بانتظار اعتماد مدير المختبر";
+        return "بانتظار اعتماد الشركة";
       case "Approved":
         return "تم اعتماد العقد";
       case "Finalized":
@@ -826,7 +822,16 @@ async function printContract(contract: Contract) {
 
   try {
     const client = getClient(contract);
-    const signing = signings[contract.id];
+    const { data: signing, error: printSigningError } = await supabase
+      .from("contract_signing")
+      .select("*")
+      .eq("contract_id", contract.id)
+      .maybeSingle();
+
+    if (printSigningError) throw printSigningError;
+    if (!signing && signings[contract.id]?.status === "Finalized") {
+      throw new Error(ui("تعذّر تحميل توقيعات العقد المعتمد."));
+    }
 
     const contractNumber = escapeHtml(contract.contract_number || "-");
     const contractName = escapeHtml(contract.contract_name || "-");
@@ -1614,7 +1619,9 @@ ${contractPrintFooter}
                                     : ui("🔗 إرسال رابط التوقيع")}
                                 </button>
                               )}
-{Number(currentUser?.id) === 1 && currentUser?.role?.trim().toLowerCase() === "admin" &&
+{((Number(currentUser?.id) === 1 && currentUser?.role?.trim().toLowerCase() === "admin") ||
+  (Number(currentUser?.id) === 4 && currentUser?.role?.trim().toLowerCase() === "technical_manager" &&
+    Number(currentUser?.branch_id) === 1 && Number(contract.branch_id) === 1)) &&
   signing?.status === "Pending Ramz Approval" && (
     <button
       type="button"

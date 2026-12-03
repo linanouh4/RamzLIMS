@@ -91,7 +91,7 @@ export default function TechnicianTasksPage() {
                     <div className="flex gap-4 mt-3 text-sm">
 
                       <span>
-                        {ui("🆔 المهمة:")} {task.id}
+                        {ui("🆔 المهمة:")} {task.branch_task_number ?? "—"}
                       </span>
 
                       <span>
@@ -111,7 +111,7 @@ export default function TechnicianTasksPage() {
 
                   <button
   onClick={() => {
-    if (task.test_type === "electrical-density") { router.push(`/technician/tests/${task.id}/electrical-density`); } else if (task.test_type === "field-density" || task.task_name === "Field Density") {
+    if (task.test_type === "soil-drilling") { router.push("/technician"); } else if (task.test_type === "electrical-density") { router.push(`/technician/tests/${task.id}/electrical-density`); } else if (task.test_type === "field-density" || task.task_name === "Field Density") {
       router.push(`/technician/tests/${task.id}/field-density`);
     } else {
       router.push(`/technician/tests/${task.id}`);
@@ -119,7 +119,7 @@ export default function TechnicianTasksPage() {
   }}
   className="bg-blue-700 hover:bg-blue-800 text-white px-5 py-2 rounded-lg whitespace-nowrap"
 >
-  {ui("فتح الفحص")}
+  {task.test_type === "soil-drilling" ? "فتح مهمة الجسات / Open drilling task" : ui("فتح الفحص")}
 </button>
                 </div>
 

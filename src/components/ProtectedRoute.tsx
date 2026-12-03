@@ -36,6 +36,12 @@ export default function ProtectedRoute({
     async function verifyAccess(background = false) {
       const run = ++generation;
       const isCurrent = () => active && run === generation;
+      let verificationStage = "التحقق من جلسة الدخول";
+      const verificationDeadline = window.setTimeout(() => {
+        if (!isCurrent()) return;
+        ++generation;
+        setMessage(`انتهت مهلة ${verificationStage}. يرجى إعادة المحاولة.`);
+      }, 15_000);
       if (!background) setLoading(true);
       setMessage("");
       try {
@@ -52,6 +58,7 @@ export default function ProtectedRoute({
           return;
         }
 
+        verificationStage = "تحميل ملف الموظف وصلاحياته";
         const { data: profile, error: profileError } = await supabase
           .from("users")
           .select("id, username, full_name, role, branch_id, signature, auth_user_id")
@@ -92,6 +99,8 @@ export default function ProtectedRoute({
         if (!isCurrent()) return;
         clearSavedUser();
         setMessage(ui("تعذر التحقق من صلاحية الدخول. يرجى التحقق من الاتصال وإعادة المحاولة."));
+      } finally {
+        window.clearTimeout(verificationDeadline);
       }
     }
 
@@ -103,7 +112,7 @@ export default function ProtectedRoute({
     }
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (event, session) => {
+      (event) => {
         if (!active) return;
         if (event === "SIGNED_OUT") {
           ++generation;
@@ -114,9 +123,13 @@ export default function ProtectedRoute({
           router.replace("/");
           return;
         }
-        if (event === "INITIAL_SESSION" || session) scheduleVerification();
+        if (event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
+          scheduleVerification(true);
+        }
       }
     );
+
+    scheduleVerification();
 
     const onFocus = () => scheduleVerification(true);
     window.addEventListener("focus", onFocus);

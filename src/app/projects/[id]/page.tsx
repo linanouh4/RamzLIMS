@@ -145,6 +145,8 @@ export default function ProjectDetailsPage() {
   const [sampleKind, setSampleKind] = useState("");
   const [sampleQuantity, setSampleQuantity] = useState("");
   const [requestedTest, setRequestedTest] = useState("");
+  const drillingService = "جسات تربة";
+  const isDrillingRequest = requestedTest === drillingService;
 
   const [externalTests, setExternalTests] = useState<string[]>([]);
   const [externalTestsMessage, setExternalTestsMessage] = useState("");
@@ -252,7 +254,7 @@ export default function ProjectDetailsPage() {
       {
         project_id: Number(id),
         technician_id: Number(technicianId),
-        sample_test_id: sampleTestId ? Number(sampleTestId) : null,
+        sample_test_id: testType !== "soil-drilling" && sampleTestId ? Number(sampleTestId) : null,
         task_name: taskName,
         task_description: taskDescription,
         priority,
@@ -357,12 +359,12 @@ export default function ProjectDetailsPage() {
     return;
   }
 
-  if (!sampleKind.trim()) {
+  if (!isDrillingRequest && !sampleKind.trim()) {
     alert(ui("الرجاء إدخال نوع العينة"));
     return;
   }
 
-  if (sampleQuantity && (!Number.isInteger(Number(sampleQuantity)) || Number(sampleQuantity) < 1)) {
+  if (!isDrillingRequest && sampleQuantity && (!Number.isInteger(Number(sampleQuantity)) || Number(sampleQuantity) < 1)) {
     alert(ui("عدد العينات يجب أن يكون عددًا صحيحًا موجبًا."));
     return;
   }
@@ -495,16 +497,16 @@ export default function ProjectDetailsPage() {
             null,
 
           ...toPayload(requestExtras, requestFields),
+          ...(isDrillingRequest ? { sample_type: null, sample_receiving_date: null, sample_quantity_or_weight: null } : {}),
           project_name: freshProject.project_name || null,
-          sample_kind: sampleKind,
+          sample_kind: isDrillingRequest ? "تربة" : sampleKind,
 
-          quantity: sampleQuantity
-            ? Number(sampleQuantity)
+          quantity: !isDrillingRequest && sampleQuantity ? Number(sampleQuantity)
             : null,
 
           requested_test: requestedTest,
 
-          test_method: testMethod || null,
+          test_method: isDrillingRequest ? null : testMethod || null,
 
           payment_method: paymentMethod || null,
 
@@ -1218,6 +1220,7 @@ async function loadProject() {
       .from("tasks")
       .select(`
         id,
+        branch_task_number,
         project_id,
         technician_id,
         task_name,
@@ -2059,7 +2062,7 @@ async function loadProject() {
 
                                 const confirmed =
                                   window.confirm(
-                                    ui("هل تريد حذف المهمة رقم") + " " + task.id + ui("؟")
+                                    ui("هل تريد حذف المهمة رقم") + " " + (task.branch_task_number ?? "—") + ui("؟")
                                   );
 
                                 if (!confirmed) {
@@ -2138,7 +2141,7 @@ async function loadProject() {
                           </p>
 
                           <p className="text-xs text-gray-400">
-                            {ui("رقم المهمة:")} {task.id}
+                            {ui("رقم المهمة:")} {task.branch_task_number ?? "—"}
                           </p>
                           {task.sample_test_id ? (
                             <p>{ui("رقم سجل فحص العينة:")} {task.sample_test_id}</p>
@@ -2302,6 +2305,9 @@ async function loadProject() {
                 </option>
 
                 <option value="electrical-density">ASTM D7830 · Electrical Density Gauge / الكثافة بالجهاز الكهربائي</option>
+                {[2, 3].includes(Number(project.branch_id)) && (
+                  <option value="soil-drilling">جسات تربة / Soil drilling</option>
+                )}
                 <option value="field-density">
                   {ui("اختبار الكثافة الحقلية بطريقة المخروط الرملي")}
                 </option>
@@ -2310,7 +2316,7 @@ async function loadProject() {
 
             </div>
 
-            {sampleTestPicker}
+            {testType !== "soil-drilling" && sampleTestPicker}
 
             <div className="mb-4">
 
@@ -2442,7 +2448,9 @@ async function loadProject() {
 <label>{ui("رقم طلب العميل")}<input className="mt-1 block w-full rounded border p-2" type="text" value={orderNo} onChange={e => setOrderNo(e.target.value)} /></label>
 <label>{ui("تاريخ الطلب")}<input className="mt-1 block w-full rounded border p-2" type="date" value={requestDate} onChange={e => setRequestDate(e.target.value)} /></label>
 </div></fieldset>
-<fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("العينات والفحص المطلوب")}</legend><div className="grid gap-3 sm:grid-cols-2"><div className="sm:col-span-2"><RequestFields fields={requestFields.filter(field => ["sample_receiving_date"].includes(field.key))} value={requestExtras} onChange={setRequestExtras} /></div><label>{ui("فئة العينات / Sample kind *")}<select className="mt-1 block w-full rounded border p-2" required
+<fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("العينات والفحص المطلوب")}</legend><div className="grid gap-3 sm:grid-cols-2">{!isDrillingRequest && (
+  <>
+    <div className="sm:col-span-2"><RequestFields fields={requestFields.filter(field => ["sample_receiving_date"].includes(field.key))} value={requestExtras} onChange={setRequestExtras} /></div><label>{ui("فئة العينات / Sample kind *")}<select className="mt-1 block w-full rounded border p-2" required
   value={["تربة", "خرسانة", "أسفلت", "ركام", "مواد بناء"].includes(sampleKind) ? sampleKind : sampleKind ? "__other__" : ""}
   onChange={e => setSampleKind(e.target.value === "__other__" ? "أخرى" : e.target.value)}>
   <option value="">اختيار فئة العينات</option>
@@ -2453,15 +2461,26 @@ async function loadProject() {
   <input className="mt-1 block w-full rounded border p-2" aria-label="تحديد فئة العينات"
     value={sampleKind} onChange={e => setSampleKind(e.target.value || "أخرى")} />}</label>
 <label>{ui("عدد العينات")}<input className="mt-1 block w-full rounded border p-2" type="number" value={sampleQuantity} onChange={e => setSampleQuantity(e.target.value)} /></label>
-<label>{ui("الاختبار المطلوب *")}<select required className="mt-1 block w-full rounded border p-2"
+
+  </>
+)}<label>{ui("الخدمة أو الاختبار المطلوب *")}<select required className="mt-1 block w-full rounded border p-2"
   value={requestedTest} onChange={e => setRequestedTest(e.target.value)}>
-  <option value="" disabled>{ui(externalTestsMessage || "اختيار الاختبار المطلوب")}</option>
-  {requestedTest && !externalTests.includes(requestedTest) && (
+  <option value="" disabled>{ui("اختيار الخدمة أو الاختبار")}</option>
+  {[2, 3].includes(Number(project.branch_id)) && (
+    <option value={drillingService}>جسات تربة / Soil drilling</option>
+  )}
+  {requestedTest && !isDrillingRequest && !externalTests.includes(requestedTest) && (
     <option value={requestedTest}>{requestedTest}</option>
   )}
-  {externalTests.map(name => <option key={name} value={name}>{name}</option>)}
-</select></label>
-<label>{ui("مواصفة الاختبار")}<select className="mt-1 block w-full rounded border p-2"
+  {externalTests.filter(name => name !== drillingService).map(name => (
+    <option key={name} value={name}>{name}</option>
+  ))}
+</select>
+{externalTestsMessage && <small className="block">{ui(externalTestsMessage)}</small>}
+</label>
+{!isDrillingRequest && (
+  <>
+    <label>{ui("مواصفة الاختبار")}<select className="mt-1 block w-full rounded border p-2"
   value={["ASTM C39", "ASTM C805", "ASTM D1556", "ASTM D1557", "ASTM D1883", "ASTM D2216", "ASTM D7830", "AASHTO T 191"].includes(testMethod) ? testMethod : testMethod ? "__other__" : ""}
   onChange={e => setTestMethod(e.target.value === "__other__" ? "أخرى" : e.target.value)}>
   <option value="">اختيار مواصفة الاختبار</option>
@@ -2484,7 +2503,9 @@ async function loadProject() {
       value={requestExtras.sample_type}
       onChange={e => setRequestExtras(previous => ({ ...previous, sample_type: e.target.value || "أخرى" }))} />}
 </label>
-<RequestFields fields={requestFields.filter(field => field.key === "sample_quantity_or_weight")} value={requestExtras} onChange={setRequestExtras} /></div></div></fieldset>
+<RequestFields fields={requestFields.filter(field => field.key === "sample_quantity_or_weight")} value={requestExtras} onChange={setRequestExtras} /></div>
+  </>
+)}</div></fieldset>
 <fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("المراجعة الفنية عند الاستلام")}</legend><div className="grid gap-3 sm:grid-cols-2"><div className="sm:col-span-2"><p className="mb-3 text-sm">{ui("يستكمل المدير الفني هذه البيانات ويوقّع المراجعة بعد حفظ الطلب.")}</p>
 <RequestFields fields={reviewFields} value={creationReview} onChange={setCreationReview} disabled={savingRequest || currentUser?.role !== "technical_manager"} /></div></div></fieldset>
 <fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("تسليم النتائج والمسائل المالية")}</legend><div className="grid gap-3 sm:grid-cols-2"><div className="sm:col-span-2"><RequestFields fields={requestFields.filter(field => ["sample_code", "results_delivery_date", "results_delivery_method"].includes(field.key))} value={requestExtras} onChange={setRequestExtras} /></div><label>{ui("طريقة الدفع")}<select className="mt-1 block w-full rounded border p-2" value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value)}><option value="">{ui("يرجى الاختيار")}</option><option value="Cash">{ui("نقدي")}</option><option value="Check">{ui("شيك")}</option><option value="Bank Transfer">{ui("تحويل بنكي")}</option><option value="Account">{ui("على الحساب")}</option></select></label></div></fieldset>

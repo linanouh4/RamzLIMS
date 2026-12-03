@@ -152,7 +152,12 @@ function Details() {
     }
   }
   const actor = getSavedUser();
-  const canApprove = Number(actor?.id) === 1 && actor?.role.trim().toLowerCase() === "admin";
+  const actorRole = actor?.role?.trim().toLowerCase();
+  const canApprove =
+    (Number(actor?.id) === 1 && actorRole === "admin") ||
+    (Number(actor?.id) === 4 && actorRole === "technical_manager" &&
+      Number(actor?.branch_id) === 1 &&
+      quote !== null && "branch_id" in quote && Number(quote.branch_id) === 1);
 
   useEffect(() => {
     let active = true;
@@ -202,7 +207,25 @@ function Details() {
         p_quotation_id: q.id, p_expected_version: q.draft_version, p_company_stamp: stamp.data,
       });
       if (error) throw new Error(error.message);
-      window.location.reload();
+
+      setQuote((current) =>
+        current?.id === q.id ? { ...current, status: "Approved" } : current
+      );
+
+      try {
+        const { data, error: refreshError } = await supabase
+          .from("quotations")
+          .select("*, quotation_items(*)")
+          .eq("id", q.id)
+          .single();
+
+        if (refreshError || !data) throw refreshError;
+        const saved = data as SavedQuote;
+        saved.quotation_items.sort((a, b) => a.line_no - b.line_no);
+        setQuote((current) => current?.id === q.id ? saved : current);
+      } catch {
+        setError(ui("تم اعتماد العرض. يرجى فتحه مجددًا من القائمة لتحميل التوقيع والختم."));
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : ui("تعذر اعتماد العرض."));
     } finally {

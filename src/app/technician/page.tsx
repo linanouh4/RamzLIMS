@@ -9,6 +9,7 @@ import { getSavedUser } from "@/lib/auth";
 import { useRouter } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
 type Task = {
+  branch_task_number?: number | null;
   test_type?: string | null;
 id: number;
 task_name: string;
@@ -336,7 +337,7 @@ return (
                 </p>
 
                 <p className="text-sm text-gray-500 mt-1">
-                  {ui("🆔 رقم المهمة:")} {task.id}
+                  {ui("🆔 رقم المهمة:")} {task.branch_task_number ?? "—"}
                 </p>
 
                 {task.status === "بانتظار البدء" ? (
@@ -375,7 +376,8 @@ return (
                       />
                     </label>
 
-                    <a
+                    {task.test_type !== "soil-drilling" && (
+                      <a
   href={
     task.test_type === "electrical-density" ? `/technician/tests/${task.id}/electrical-density` : task.test_type === "field-density"
       ? `/technician/tests/${task.id}/field-density`
@@ -385,8 +387,12 @@ return (
 >
   {ui("🧪 تعبئة نموذج الفحص")}
 </a>
+                    )}
 
-                    <input
+                    {/* اختصاص الجسات: الصور فقط */}
+{task.test_type !== "soil-drilling" && (
+  <>
+    <input
                       id={`result-${task.id}`}
                       placeholder={ui("نتيجة الفحص")}
                       defaultValue={
@@ -403,6 +409,8 @@ return (
                       }
                       className="border rounded-lg p-2 w-full"
                     />
+  </>
+)}
 
                     <button
                       onClick={() => {
@@ -422,7 +430,7 @@ return (
                       }}
                       className="bg-blue-700 hover:bg-blue-800 text-white px-4 py-2 rounded-lg"
                     >
-                      {ui("💾 حفظ النتيجة")}
+                      {task.test_type === "soil-drilling" ? "إنهاء الجسات / Finish drilling" : ui("💾 حفظ النتيجة")}
                     </button>
 
                     <button

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import BackButton from "@/components/BackButton";
 import { useUiText } from "@/lib/uiText";
@@ -130,7 +130,7 @@ export default function ProjectsPage() {
     try {
       let query = supabase
         .from("clients")
-        .select("id, client_name, branch_id")
+        .select("id, client_name, branch_id, client_number")
         .order("client_name", {
           ascending: true,
         });
@@ -618,8 +618,7 @@ export default function ProjectsPage() {
                     key={client.id}
                     value={client.id}
                   >
-                    {client.client_name}{" "}
-                    {ui("- ID:")} {client.id}
+                    {client.client_name}{client.client_number ? ` (${client.client_number})` : ""}
                   </option>
                 )
               )}

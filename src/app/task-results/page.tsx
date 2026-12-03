@@ -158,6 +158,7 @@ field_density_results: FieldDensityResult[];
 };
 
 type Task = {
+  branch_task_number?: number | null;
 id: number;
 project_id?: number | null;
 
@@ -931,24 +932,21 @@ if (!confirmed) {
   return;
 }
 
-const {
-  error,
-} = await supabase
+const { data: deleted, error } = await supabase
   .from("tasks")
   .delete()
-  .eq("id", taskId);
+  .eq("id", taskId)
+  .select("id")
+  .maybeSingle();
 
-if (error) {
-  console.error(
-    "❌ DELETE TASK ERROR:",
-    error
-  );
+if (error || !deleted) {
+  if (error) console.warn("DELETE TASK", error.code, error.message);
 
-  alert(
-    ui("حدث خطأ أثناء حذف المهمة:\n") +
-      error.message
-  );
+  const reason = error?.code === "23503"
+    ? ui("المهمة مرتبطة ببيانات أخرى، لذلك تعذّر حذفها.")
+    : error?.message || ui("لم يتم حذف المهمة. يرجى تحديث القائمة والتحقق من الصلاحية.");
 
+  alert(ui("حدث خطأ أثناء حذف المهمة:\n") + reason);
   return;
 }
 
@@ -1199,7 +1197,7 @@ return (
                       {" "}
 
                       <span className="font-semibold">
-                        {task.id}
+                        {task.branch_task_number ?? "—"}
                       </span>
 
                     </p>
@@ -2157,11 +2155,7 @@ return (
 
                     <div className="text-xs mt-2">
 
-                      {ui("Task ID:")}
-
-                      {" "}
-
-                      {task.id}
+                      {ui("رقم المهمة:")} {task.branch_task_number ?? "—"}
 
                     </div>
 

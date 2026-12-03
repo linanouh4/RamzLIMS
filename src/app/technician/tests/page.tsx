@@ -9,6 +9,7 @@ import { supabase } from "@/lib/supabase";
 import { getSavedUser } from "@/lib/auth";
 
 type Task = {
+  branch_task_number?: number | null;
   id: number;
   technician_id: number;
   task_name: string;
@@ -129,7 +130,7 @@ function printTask(taskId: number) {
                     <div className="mt-3 space-y-1">
 
                       <p className="text-sm text-gray-600">
-                        {ui("🆔 رقم المهمة:")} {task.id}
+                        {ui("🆔 رقم المهمة:")} {task.branch_task_number ?? "—"}
                       </p>
 
                       <p className="text-sm text-blue-700">

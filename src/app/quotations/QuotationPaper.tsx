@@ -51,7 +51,8 @@ function printImageUrl(value: string | null | undefined) {
 
 export default function QuotationPaper({ quote, total }: { quote: SavedQuote; total: number }) {
   const totalInWords = saudiRiyalsInWords(total);
-  const approved = quote.status === "Approved" && quote.approved_by === 1;
+  const approved = quote.status === "Approved" && quote.approved_by != null;
+  const signedBySaleh = approved && Number(quote.approved_by) === 4;
   const rows = quote.quotation_items;
   const signature = approved ? printImageUrl(quote.approval_signature) : null;
   const seal = approved ? printImageUrl(quote.approval_company_stamp) : null;
@@ -172,11 +173,11 @@ export default function QuotationPaper({ quote, total }: { quote: SavedQuote; to
             {approved && (
               <div className="qf-approval-left-stamps">
                 {seal && <img src={seal} alt="ختم الشركة" />}
-                {signature && <img src={signature} alt="ختم مديرة المختبر" />}
+                {signature && <img src={signature} alt="توقيع المعتمد" />}
               </div>
             )}
             <strong>شركة رمز الإمارات لفحص التربة والخرسانة</strong>
-            <p>مدير المختبر م. لينا نوح</p>
+            <p>{signedBySaleh ? "المدير الفني م. صالح" : "مدير المختبر م. لينا نوح"}</p>
             {approved && quote.approved_at && (
               <p>تم الاعتماد بتاريخ {new Date(quote.approved_at).toLocaleDateString("ar-SA", { timeZone: "Asia/Riyadh" })}</p>
             )}
@@ -235,8 +236,8 @@ export default function QuotationPaper({ quote, total }: { quote: SavedQuote; to
       {hasApprovalImages && (
         <div className="qf-approval-images" dir="rtl">
           <figure>
-            <img src={signature!} alt="توقيع مديرة المختبر" loading="eager" />
-            <figcaption>توقيع مديرة المختبر</figcaption>
+            <img src={signature!} alt="توقيع المعتمد" loading="eager" />
+            <figcaption>توقيع المعتمد</figcaption>
           </figure>
           <figure>
             <img src={seal!} alt="ختم الشركة" loading="eager" />
