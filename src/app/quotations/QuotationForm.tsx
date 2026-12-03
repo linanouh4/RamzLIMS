@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 
 import { getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
+import { defaultQuotationMethod, quotationTestOptions, quotationTests, readQuotationMethod } from "./quotationTestCatalog";
 
 const headerFields = [
   { name: "quote_no", label: "رقم عرض السعر", required: true },
@@ -21,15 +22,6 @@ const headerFields = [
   { name: "city", label: "المدينة" },
   { name: "region", label: "المنطقة" },
 ];
-
-const methods = ["ASTM C39", "ASTM C805", "ASTM D1556", "ASTM D1557", "ASTM D1883", "ASTM D2216", "ASTM D7830", "AASHTO T 191"];
-
-function readMethod(text: string) {
-  const [first, ...rest] = text.split("\n");
-  return methods.includes(first)
-    ? { method: first, notes: rest.join("\n") }
-    : { method: "", notes: text };
-}
 
 function newLine(key: number) {
   return {
@@ -108,11 +100,10 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
         unit: item.unit,
         quantity: String(item.quantity),
         unit_price: String(item.unit_price),
-        ...readMethod(item.method_or_notes ?? ""),
+        ...readQuotationMethod(item.method_or_notes ?? ""),
         saac_scope_status: item.saac_scope_status ?? "",
       }))
     : [newLine(1)]);
-  const [testNames, setTestNames] = useState<string[]>([]);
   const needsNumberingClient = !quote && canCreate && user?.branch_id == null;
   const [numberingClients, setNumberingClients] = useState<
     { id: number; client_name: string; branch_id: number }[]
@@ -131,13 +122,6 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
       });
     return () => { active = false; };
   }, [needsNumberingClient]);
-  useEffect(() => {
-    let active = true;
-    void supabase.from("tests").select("test_name").order("test_name").then(({ data }) => {
-      if (active) setTestNames([...new Set((data || []).map(test => String(test.test_name)))]);
-    });
-    return () => { active = false; };
-  }, []);
   const nextKey = useRef(lines.length + 1);
   const savingNow = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -145,7 +129,11 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
 
   function changeLine(key: number, field: LineField, value: string) {
     setLines(current => current.map(line =>
-      line.key === key ? { ...line, [field]: value } : line
+      line.key !== key
+        ? line
+        : field === "test_name"
+          ? { ...line, test_name: value, method: defaultQuotationMethod(value) }
+          : { ...line, [field]: value }
     ));
   }
 
@@ -211,7 +199,6 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
 
         <div className="mb-4 bg-white"><QuotationHeader /></div>
         <form onSubmit={save}>
-          <datalist id="quote-tests">{testNames.map(name => <option key={name} value={name} />)}</datalist>
           <datalist id="quote-units">{["عينة", "اختبار", "نقطة", "زيارة", "متر", "مجموعة"].map(unit => <option key={unit} value={unit} />)}</datalist>
           <datalist id="quote-notes">{["حسب طلب العميل", "اختبار ميداني", "اختبار معملي"].map(note => <option key={note} value={note} />)}</datalist>
           <fieldset disabled={saving} className="space-y-5">
@@ -254,13 +241,21 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
 
             <section className="rounded-xl bg-white p-5 shadow">
               <h2 className="mb-4 text-lg font-bold">{ui("بنود عرض السعر")}</h2>
-              {lines.map((line, index) => (
+              {lines.map((line, index) => {
+                const { test, methods } = quotationTestOptions(line.test_name, line.method);
+                return (
                 <fieldset key={line.key} className="mb-5 rounded-lg border p-4">
                   <legend className="px-2 font-semibold">{ui("البند")} {index + 1}</legend>
                   <div className="grid gap-3 md:grid-cols-2">
-                    <label>{ui("اسم الفحص *")}
-                      <input list="quote-tests" required className={inputClass} value={line.test_name}
-                        onChange={e => changeLine(line.key, "test_name", e.target.value)} />
+                    <label>{ui("نوع الاختبار")} *
+                      <select required className={inputClass} value={line.test_name}
+                        onChange={e => changeLine(line.key, "test_name", e.target.value)}>
+                        <option value="" disabled>{ui("اختيار الاختبار")}</option>
+                        {line.test_name && !test && <option value={line.test_name}>{line.test_name}</option>}
+                        {quotationTests.map(option => (
+                          <option key={option.name} value={option.name}>{option.name}</option>
+                        ))}
+                      </select>
                     </label>
                     <label>{ui("الوحدة *")}
                       <input list="quote-units" required className={inputClass} value={line.unit}
@@ -276,11 +271,13 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
                         value={line.unit_price}
                         onChange={e => changeLine(line.key, "unit_price", e.target.value)} />
                     </label>
-                    <label>{ui("طريقة الاختبار")}
-                      <select className={inputClass} value={line.method}
+                    <label>{ui("مواصفة الاختبار")}
+                      <select className={inputClass} value={line.method} dir="ltr"
+                        disabled={!line.test_name || methods.length === 0}
+                        required={Boolean(test && test.methods.length > 1)}
                         onChange={e => changeLine(line.key, "method", e.target.value)}>
-                        <option value="">—</option>
-                        {methods.map(method => <option key={method}>{method}</option>)}
+                        <option value="">{methods.length === 0 ? ui("لم تُحدّد مواصفة") : ui("اختيار مواصفة الاختبار")}</option>
+                        {methods.map(method => <option key={method} value={method}>{method.replace(/\n/g, " · ")}</option>)}
                       </select>
                     </label>
                     <label>{ui("Notes")}
@@ -304,7 +301,8 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
                     </button>
                   </div>
                 </fieldset>
-              ))}
+                );
+              })}
               <button type="button" className="rounded-lg border px-4 py-2"
                 onClick={() => {
                   const row = newLine(nextKey.current++);

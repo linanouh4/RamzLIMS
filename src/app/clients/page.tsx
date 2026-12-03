@@ -102,7 +102,7 @@ export default function ClientsPage() {
        */
       let query = supabase
         .from("clients")
-        .select("*")
+        .select("*", { count: "exact" })
         .order("id", {
           ascending: true,
         });
@@ -140,19 +140,26 @@ export default function ClientsPage() {
         }
       }
 
-      const { data, error } = await query;
+      const clientPageSize = 500;
+      const allClients: NonNullable<Awaited<typeof query>["data"]> = [];
+      let offset = 0;
 
-      if (error) {
-        console.error(
-          "LOAD CLIENTS ERROR:",
-          error
-        );
+      while (true) {
+        const { data, error, count } = await query.range(offset, offset + clientPageSize - 1);
 
-        alert(error.message);
-        return;
+        if (error) {
+          console.error("LOAD CLIENTS ERROR:", error);
+          alert(error.message);
+          return;
+        }
+
+        if (!data?.length) break;
+        allClients.push(...data);
+        offset += data.length;
+        if (count !== null && offset >= count) break;
       }
 
-      setClients(data || []);
+      setClients(allClients);
     } catch (error) {
       console.error(
         "CLIENTS PAGE ERROR:",
@@ -291,6 +298,43 @@ export default function ClientsPage() {
       .trim()
       .toLowerCase();
   }
+  function normalizeClientSearchDigits(value: string | number | null | undefined) {
+    return String(value ?? "").normalize("NFKC")
+      .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, digit => {
+        const base = digit <= "\u0669" ? 0x0660 : 0x06f0;
+        return String(digit.charCodeAt(0) - base);
+      })
+      .replace(/\D/g, "");
+  }
+
+  function matchesClientSearchNumbers(
+    client: {
+      phone?: string | number | null;
+      national_id?: string | number | null;
+      commercial_registration?: string | number | null;
+    },
+    digits: string,
+  ) {
+    if (!digits) return false;
+
+    const phone = normalizeClientSearchDigits(client.phone);
+    const mobile = phone.replace(/^(?:00966|966|0)(?=5\d{8}$)/, "");
+    const phoneForms = /^5\d{8}$/.test(mobile)
+      ? [phone, "0" + mobile, "966" + mobile, "00966" + mobile]
+      : [phone];
+
+    return [
+      ...phoneForms,
+      normalizeClientSearchDigits(client.national_id),
+      normalizeClientSearchDigits(client.commercial_registration),
+    ].some(value => value.includes(digits));
+  }
+
+  const rawNumberSearch = searchTerm.normalize("NFKC").trim();
+  const numberSearch = /^[+0-9\u0660-\u0669\u06f0-\u06f9\s().-]+$/.test(rawNumberSearch)
+    ? normalizeClientSearchDigits(rawNumberSearch)
+    : "";
+
   const filteredClients = clients.filter(
     (client) => {
       const search =
@@ -302,6 +346,7 @@ export default function ClientsPage() {
 
       const matchesSearch =
         !search ||
+        matchesClientSearchNumbers(client, numberSearch) ||
         normalizeClientName(client.client_name || "").includes(search);
 
       const matchesStatus =
@@ -415,7 +460,7 @@ export default function ClientsPage() {
             onChange={(e) =>
               setSearchTerm(e.target.value)
             }
-            placeholder={tr("ابحث باسم العميل", "Search by client name")}
+            placeholder={tr("ابحث بالاسم أو الجوال أو الهوية أو السجل التجاري", "Search by name, mobile, national ID, or CR")}
             className="w-full md:max-w-md border rounded-lg p-3"
           />
 

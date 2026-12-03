@@ -70,11 +70,21 @@ function QuotationList() {
           return;
         }
 
-        const { data, error: queryError } = await supabase
+        let query = supabase
           .from("quotations")
           .select("id, draft_version, quote_no, quote_date, customer_name, subject, status")
           .order("quote_date", { ascending: false })
           .order("id", { ascending: false });
+
+        if (role === "admin") {
+          const savedBranch = sessionStorage.getItem("ramz.admin.clientBranch");
+          const branchId = savedBranch && /^[1-9]\d*$/.test(savedBranch) ? Number(savedBranch) : 0;
+          if (branchId > 0 && Number.isSafeInteger(branchId)) {
+            query = query.eq("branch_id", branchId);
+          }
+        }
+
+        const { data, error: queryError } = await query;
 
         if (queryError) throw queryError;
         if (active) setQuotes(data ?? []);
