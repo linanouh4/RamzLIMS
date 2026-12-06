@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
+import { getQualityBranchView } from "@/lib/qualityBranchView";
 
 type Quote = {
   id: number;
@@ -76,7 +77,10 @@ function QuotationList() {
           .order("quote_date", { ascending: false })
           .order("id", { ascending: false });
 
-        if (role === "admin") {
+        const qualityBranch = getQualityBranchView(user);
+        if (qualityBranch !== null) {
+          query = query.eq("branch_id", qualityBranch);
+        } else if (role === "admin") {
           const savedBranch = sessionStorage.getItem("ramz.admin.clientBranch");
           const branchId = savedBranch && /^[1-9]\d*$/.test(savedBranch) ? Number(savedBranch) : 0;
           if (branchId > 0 && Number.isSafeInteger(branchId)) {

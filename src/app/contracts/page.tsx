@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
+import { getQualityBranchView } from "@/lib/qualityBranchView";
 import QRCode from "qrcode";
 type CurrentUser = {
   id: number;
@@ -238,8 +239,9 @@ export default function ContractsPage() {
       `)
       .order("created_at", { ascending: false });
 
-    if (user.role.toLowerCase() === "branch_manager") {
-      query = query.eq("branch_id", user.branch_id);
+    const qualityBranch = getQualityBranchView(user);
+    if (qualityBranch !== null || user.role.toLowerCase() === "branch_manager") {
+      query = query.eq("branch_id", qualityBranch ?? user.branch_id);
     }
 
     const { data, error: contractsError } = await query;
@@ -250,11 +252,15 @@ export default function ContractsPage() {
 
     setContracts((data || []) as Contract[]);
 
-    await loadContractSignings();
+    await loadContractSignings(qualityBranch === null ? undefined : (data ?? []).map(row => row.id));
   }
 
-  async function loadContractSignings() {
-    const { data, error: signingError } = await supabase
+  async function loadContractSignings(contractIds?: number[]) {
+    if (contractIds?.length === 0) {
+      setSignings({});
+      return;
+    }
+    let query = supabase
       .from("contract_signing")
       .select(`
         id,
@@ -272,6 +278,8 @@ export default function ContractsPage() {
         ramz_stamped_at,
         finalized_at
       `);
+    if (contractIds) query = query.in("contract_id", contractIds);
+    const { data, error: signingError } = await query;
 
     if (signingError) {
       throw signingError;
@@ -302,8 +310,9 @@ export default function ContractsPage() {
       `)
       .order("client_name", { ascending: true });
 
-    if (user.role.toLowerCase() === "branch_manager") {
-      query = query.eq("branch_id", user.branch_id);
+    const qualityBranch = getQualityBranchView(user);
+    if (qualityBranch !== null || user.role.toLowerCase() === "branch_manager") {
+      query = query.eq("branch_id", qualityBranch ?? user.branch_id);
     }
 
     const { data, error: clientsError } = await query;

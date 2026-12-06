@@ -1,0 +1,234 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import BackButton from "@/components/BackButton";
+import ProtectedRoute from "@/components/ProtectedRoute";
+import { getSavedUser } from "@/lib/auth";
+import { supabase } from "@/lib/supabase";
+
+const categories = {
+  equipment: "شراء أجهزة",
+  maintenance: "صيانة",
+  supplies: "مستلزمات",
+  other: "أخرى",
+};
+
+const statuses = {
+  pending: "طلب جديد",
+  review: "قيد المراجعة",
+  approved: "معتمد",
+  rejected: "مرفوض",
+  completed: "مكتمل",
+};
+
+type Status = keyof typeof statuses;
+type BranchRequest = {
+  id: number;
+  branch_id: number;
+  requester_name: string;
+  category: keyof typeof categories;
+  title: string;
+  description: string;
+  urgent: boolean;
+  status: Status;
+  decision_note: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+const nextStatus: Record<Status, Status[]> = {
+  pending: ["review", "approved", "rejected"],
+  review: ["approved", "rejected"],
+  approved: ["completed"],
+  rejected: [],
+  completed: [],
+};
+
+const dateFormat = new Intl.DateTimeFormat("ar-SA", {
+  calendar: "gregory", timeZone: "Asia/Riyadh", dateStyle: "medium",
+});
+const field = "block w-full rounded-lg border border-slate-300 bg-white px-3 py-2";
+const button = "rounded-lg bg-blue-800 px-4 py-2 text-white disabled:opacity-50";
+const size = 30;
+
+function Requests() {
+  const actor = getSavedUser();
+  const admin = actor?.role.trim().toLowerCase() === "admin" && Number(actor.id) === 1;
+  const canSubmit = actor?.role.trim().toLowerCase() === "branch_manager" && Boolean(actor.branch_id);
+  const [rows, setRows] = useState<BranchRequest[]>([]);
+  const [branches, setBranches] = useState<Record<number, string>>({});
+  const [filter, setFilter] = useState("");
+  const [category, setCategory] = useState<keyof typeof categories>("equipment");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [urgent, setUrgent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [more, setMore] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [message, setMessage] = useState("");
+  const [decision, setDecision] = useState<{ id: number; status: Status; note: string } | null>(null);
+  const queryVersion = useRef(0);
+  const submitting = useRef(false);
+
+  async function load(branch: string, before?: number) {
+    const run = ++queryVersion.current;
+    setLoading(true);
+    setLoadError(false);
+    try {
+      let query = supabase.from("branch_requests").select(
+        "id,branch_id,requester_name,category,title,description,urgent,status,decision_note,created_at,updated_at"
+      ).order("id", { ascending: false }).limit(size + 1);
+      if (branch) query = query.eq("branch_id", Number(branch));
+      if (before !== undefined) query = query.lt("id", before);
+      const { data, error } = await query;
+      if (error) throw error;
+      if (run !== queryVersion.current) return;
+      const page = (data ?? []) as BranchRequest[];
+      setRows(previous => before === undefined ? page.slice(0, size) : [...previous, ...page.slice(0, size)]);
+      setMore(page.length > size);
+    } catch {
+      if (run === queryVersion.current) setLoadError(true);
+    } finally {
+      if (run === queryVersion.current) setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load(filter);
+    return () => { queryVersion.current++; };
+  }, [filter]);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve(supabase.from("branches").select("id,name").order("name"))
+      .then(({ data }) => {
+        if (active && data) setBranches(Object.fromEntries(data.map(branch => [branch.id, branch.name])));
+      }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canSubmit || submitting.current) return;
+    submitting.current = true;
+    setBusy(true);
+    setMessage("");
+    try {
+      const { data, error } = await supabase.rpc("submit_branch_request", {
+        p_category: category, p_title: title, p_description: description, p_urgent: urgent,
+      });
+      if (error) throw error;
+      setTitle("");
+      setDescription("");
+      setUrgent(false);
+      setMessage(`تم إرسال الطلب رقم ${data}.`);
+      await load(filter);
+    } catch (error) {
+      setMessage(error && typeof error === "object" && "message" in error ? String(error.message) : "تعذّر إرسال الطلب.");
+    } finally {
+      setBusy(false);
+      submitting.current = false;
+    }
+  }
+
+  async function update(event: FormEvent<HTMLFormElement>, row: BranchRequest) {
+    event.preventDefault();
+    if (!admin || !decision || submitting.current) return;
+    submitting.current = true;
+    setBusy(true);
+    setMessage("");
+    try {
+      const { error } = await supabase.rpc("update_branch_request", {
+        p_id: row.id, p_expected_status: row.status, p_status: decision.status, p_note: decision.note,
+      });
+      if (error) throw error;
+      setDecision(null);
+      setMessage(`تم تحديث الطلب رقم ${row.id}.`);
+      await load(filter);
+    } catch (error) {
+      setMessage(error && typeof error === "object" && "message" in error ? String(error.message) : "تعذّر تحديث الطلب.");
+    } finally {
+      setBusy(false);
+      submitting.current = false;
+    }
+  }
+
+  return <main dir="rtl" className="mx-auto max-w-5xl space-y-5 p-4 sm:p-8">
+    <BackButton href="/dashboard" />
+    <h1 className="text-2xl font-bold text-slate-900">طلبات الفروع</h1>
+    {canSubmit && <form className="rounded-xl border bg-white p-4" onSubmit={submit}>
+      <fieldset className="space-y-3" disabled={busy}>
+        <legend className="font-bold">طلب جديد · {branches[Number(actor?.branch_id)] ?? `فرع ${actor?.branch_id}`}</legend>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label>نوع الطلب
+            <select className={field} value={category} onChange={event => setCategory(event.target.value as keyof typeof categories)}>
+              {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label>عنوان الطلب
+            <input required maxLength={160} className={field} value={title} onChange={event => setTitle(event.target.value)} />
+          </label>
+        </div>
+        <label className="block">تفاصيل الطلب
+          <textarea required maxLength={4000} rows={4} className={field} value={description} onChange={event => setDescription(event.target.value)} />
+        </label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={urgent} onChange={event => setUrgent(event.target.checked)} /> طلب عاجل</label>
+        <button className={button} type="submit">{busy ? "جارٍ الحفظ…" : "إرسال الطلب"}</button>
+      </fieldset>
+    </form>}
+    {!admin && !canSubmit && <p>حساب مدير الفرع غير مربوط بفرع.</p>}
+    {admin && <label className="block max-w-xs">عرض حسب الفرع
+      <select className={field} disabled={busy} value={filter} onChange={event => {
+        setRows([]);
+        setDecision(null);
+        setFilter(event.target.value);
+      }}>
+        <option value="">كل الفروع</option>
+        {Object.entries(branches).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
+    </label>}
+    {message && <p role="status">{message}</p>}
+    {loadError && <p role="alert">تعذّر تحميل الطلبات. <button type="button" className="underline" onClick={() => void load(filter)}>إعادة المحاولة</button></p>}
+    {loading && <p>جارٍ تحميل الطلبات…</p>}
+    {!loading && !loadError && rows.length === 0 && <p>لا توجد طلبات.</p>}
+    {rows.map(row => <article key={row.id} className="space-y-3 rounded-xl border bg-white p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-bold">{row.title}</h2>
+        <div className="flex flex-wrap gap-2">
+          {row.urgent && <span className="rounded bg-red-50 px-2 py-1 text-red-800">عاجل</span>}
+          <span className="rounded bg-sky-50 px-2 py-1 text-sky-900">{statuses[row.status]}</span>
+        </div>
+      </div>
+      <p className="text-sm text-slate-600">
+        رقم {row.id} · {branches[row.branch_id] ?? `فرع ${row.branch_id}`} · {categories[row.category]} · {row.requester_name} · {dateFormat.format(new Date(row.created_at))}
+      </p>
+      <p className="whitespace-pre-wrap break-words">{row.description}</p>
+      {row.decision_note && <p className="whitespace-pre-wrap break-words"><strong>ملاحظة الإدارة</strong> · {row.decision_note}</p>}
+      {admin && nextStatus[row.status].length > 0 && (decision?.id === row.id
+        ? <form onSubmit={event => void update(event, row)}>
+          <fieldset className="space-y-2" disabled={busy}>
+            <label className="block">الحالة الجديدة
+              <select className={field} value={decision.status} onChange={event => setDecision({ ...decision, status: event.target.value as Status })}>
+                {nextStatus[row.status].map(status => <option key={status} value={status}>{statuses[status]}</option>)}
+              </select>
+            </label>
+            <label className="block">{decision.status === "rejected" ? "سبب الرفض" : "ملاحظة الإدارة"}
+              <textarea className={field} maxLength={2000} value={decision.note} required={decision.status === "rejected"}
+                onChange={event => setDecision({ ...decision, note: event.target.value })} />
+            </label>
+            <button type="submit" className={button}>حفظ الحالة</button>
+            <button type="button" className="ms-3 underline" onClick={() => setDecision(null)}>إلغاء</button>
+          </fieldset>
+        </form>
+        : <button type="button" disabled={busy} className="rounded border px-3 py-2" onClick={() =>
+          setDecision({ id: row.id, status: nextStatus[row.status][0], note: "" })}>تحديث الحالة</button>)}
+    </article>)}
+    {more && <button type="button" className="rounded border px-3 py-2" disabled={loading || busy}
+      onClick={() => void load(filter, rows.at(-1)?.id)}>عرض المزيد</button>}
+  </main>;
+}
+
+export default function Page() {
+  return <ProtectedRoute allowedRoles={["admin", "branch_manager"]}><Requests /></ProtectedRoute>;
+}

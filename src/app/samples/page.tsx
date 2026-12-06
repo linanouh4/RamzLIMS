@@ -9,6 +9,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { supabase } from "@/lib/supabase";
+import { getQualityBranchView } from "@/lib/qualityBranchView";
+import { loadQualitySamples } from "@/lib/qualityBranchSamples";
 import { getSavedUser } from "@/lib/auth";
 import AddSampleModal from "@/components/AddSampleModal";
 
@@ -77,6 +79,15 @@ export default function SamplesPage() {
       }
 
       setCurrentRole(currentUser.role?.trim().toLowerCase() || null);
+
+      const activeBranch = getQualityBranchView(currentUser);
+      if (activeBranch !== null) {
+        const rows = await loadQualitySamples(activeBranch);
+        const labeled = await sampleLabels(rows);
+        setSamples(labeled);
+        setFilteredSamples(labeled);
+        return;
+      }
 
       /*
        * أولًا نجيب جميع العينات

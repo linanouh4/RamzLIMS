@@ -8,6 +8,7 @@ import { useLanguage } from "@/components/LanguageProvider";
 import { getSavedUser } from "@/lib/auth";
 import { currentPushDevice, disablePushDevice, enablePushDevice, supportsPush } from "@/lib/notificationDevice";
 import { supabase } from "@/lib/supabase";
+import { getQualityBranchView, hasQualityBranchView, setQualityBranchView } from "@/lib/qualityBranchView";
 
 const kinds: Record<string, [string, string]> = {
   clients: ["عميل جديد", "New client"],
@@ -41,6 +42,8 @@ const kinds: Record<string, [string, string]> = {
   drilling_ready: ["مهمة جسات جاهزة لإعداد المسودة", "Drilling task ready for drafting"],
   drilling_submitted: ["مسودة جسات جاهزة للمراجعة", "Drilling draft ready for review"],
   drilling_reviewed: ["تمت مراجعة مسودة الجسات", "Drilling draft reviewed"],
+  branch_request_created: ["طلب فرع جديد", "New branch request"],
+  branch_request_updated: ["تغيّرت حالة طلب الفرع", "Branch request status updated"],
   branch_advances: ["طلب عهدة جديد", "New branch advance"],
   advance_accounted: ["تمت مراجعة طلب العهدة من المحاسب", "Advance reviewed by accounting"],
   advance_approved: ["تم اعتماد طلب العهدة", "Branch advance approved"],
@@ -85,6 +88,8 @@ function Inbox() {
     try {
       let query = supabase.from("ramz_notifications")
         .select("id, branch_id, kind, link, created_at, read_at").order("id", { ascending: false }).limit(pageSize + 1);
+      const activeBranch = getQualityBranchView(getSavedUser());
+      if (activeBranch !== null) query = query.eq("branch_id", activeBranch);
       if (before !== undefined) query = query.lt("id", before);
       const { data, error } = await query;
       if (error) throw error;
@@ -163,6 +168,17 @@ function Inbox() {
       <header className="flex flex-wrap items-center gap-3">
         <BackButton href={getSavedUser()?.role === "technician" ? "/technician" : "/dashboard"} />
         <h1 className="text-2xl font-bold">{t("الإشعارات", "Notifications")}</h1>
+        {hasQualityBranchView(getSavedUser()) && <label className="flex items-center gap-2">
+          {t("الفرع", "Branch")}
+          <select className="rounded border p-2" value={getQualityBranchView(getSavedUser()) ?? 1}
+            onChange={event => {
+              setQualityBranchView(getSavedUser(), Number(event.target.value));
+              window.location.reload();
+            }}>
+            <option value={1}>{t("القريات", "Al Qurayyat")}</option>
+            <option value={4}>{t("سكاكا", "Sakaka")}</option>
+          </select>
+        </label>}
         <button type="button" disabled={loading} onClick={() => void load()}
           className="ms-auto rounded border px-3 py-2">{t("تحديث", "Refresh")}</button>
       </header>

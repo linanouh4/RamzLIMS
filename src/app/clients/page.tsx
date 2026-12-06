@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { useLanguage } from "@/components/LanguageProvider";
 import { supabase } from "@/lib/supabase";
+import { getQualityBranchView } from "@/lib/qualityBranchView";
 import AddClientModal from "@/components/AddClientModal";
 import { getSavedUser } from "@/lib/auth";
 
@@ -114,7 +115,11 @@ export default function ClientsPage() {
        * Admin:
        * يشاهد جميع العملاء.
        */
-      if (
+      const qualityBranch = getQualityBranchView(current);
+      if (qualityBranch !== null) {
+        query = query.eq("branch_id", qualityBranch);
+        setViewBranchId(qualityBranch);
+      } else if (
         current.role === "branch_manager"
       ) {
         if (!current.branch_id) {
@@ -394,7 +399,9 @@ export default function ClientsPage() {
                 {language === "ar" ? "العملاء" : "Clients"}
                 {viewBranchId !== null && (
                   <span className="ms-2 text-sm">
-                    {tr("الفرع رقم", "Branch")} {viewBranchId}
+                    {getQualityBranchView(currentUser) === null
+                      ? `${tr("الفرع رقم", "Branch")} ${viewBranchId}`
+                      : viewBranchId === 4 ? tr("فرع سكاكا", "Sakaka Branch") : tr("فرع القريات", "Al Qurayyat Branch")}
                   </span>
                 )}
               </h1>

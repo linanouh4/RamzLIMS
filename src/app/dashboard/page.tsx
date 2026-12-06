@@ -1,9 +1,11 @@
 "use client";
 
 import { useUiText } from "@/lib/uiText";
-import { useEffect, useState } from "react";
+import { loadQualitySamples } from "@/lib/qualityBranchSamples";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { getQualityBranchView, hasQualityBranchView, setQualityBranchView } from "@/lib/qualityBranchView";
 import { disablePushDevice } from "@/lib/notificationDevice";
 import { getSavedUser, clearSavedUser } from "@/lib/auth";
 import Sidebar from "@/components/Sidebar";
@@ -45,7 +47,8 @@ export default function Dashboard() {
   const [recentSamples, setRecentSamples] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // للـ Admin فقط
+  const loadNumber = useRef(0);
+
   const [selectedBranchId, setSelectedBranchId] = useState<number | null>(
     null
   );
@@ -70,10 +73,11 @@ export default function Dashboard() {
       .trim()
       .toLowerCase();
 
-    // Admin يبدأ على "كل الفروع"
-    if (role === "admin") {
+    const qualityBranch = getQualityBranchView(savedUser);
+    if (qualityBranch !== null) {
+      setSelectedBranchId(qualityBranch);
+    } else if (role === "admin") {
       setSelectedBranchId(null);
-      loadDashboard(savedUser, null);
     } else {
       // مدير الفرع يبدأ على فرعه فقط
       const branchId =
@@ -83,22 +87,12 @@ export default function Dashboard() {
           : null;
 
       setSelectedBranchId(branchId);
-      loadDashboard(savedUser, branchId);
     }
   }, [router]);
 
-  // تغيير الفرع للـ Admin
   useEffect(() => {
-    if (!user) return;
-
-    const role = String(user.role || "")
-      .trim()
-      .toLowerCase();
-
-    if (role !== "admin") return;
-
-    loadDashboard(user, selectedBranchId);
-  }, [selectedBranchId]);
+    if (user) void loadDashboard(user, selectedBranchId);
+  }, [user, selectedBranchId]);
 
   useEffect(() => {
     if (user?.role?.trim().toLowerCase() !== "admin") return;
@@ -112,6 +106,7 @@ export default function Dashboard() {
     currentUser: any,
     branchFilter: number | null
   ) {
+    const request = ++loadNumber.current;
     try {
       setLoading(true);
 
@@ -145,6 +140,8 @@ export default function Dashboard() {
 
       if (isAdmin) {
         effectiveBranchId = branchFilter;
+      } else if (hasQualityBranchView(currentUser)) {
+        effectiveBranchId = branchFilter === 4 ? 4 : 1;
       } else if (isBranchManager) {
         effectiveBranchId = userBranchId;
       }
@@ -227,7 +224,8 @@ export default function Dashboard() {
 
       let branchProjectIds: number[] = [];
 
-      if (effectiveBranchId !== null) {
+      const qualityBranch = hasQualityBranchView(currentUser) ? effectiveBranchId : null;
+      if (effectiveBranchId !== null && qualityBranch === null) {
         const {
           data: branchProjects,
           error: branchProjectsError,
@@ -334,6 +332,7 @@ export default function Dashboard() {
        * =====================================================
        */
 
+      const qualitySamples = qualityBranch === null ? null : loadQualitySamples(qualityBranch);
       const [
         clientsResult,
         projectsResult,
@@ -345,9 +344,11 @@ export default function Dashboard() {
         clientsQuery,
         projectsQuery,
         testsQuery,
-        samplesQuery,
-        pendingSamplesQuery,
-        recentSamplesQuery,
+        qualitySamples ? qualitySamples.then(rows => ({ count: rows.length, error: null })) : samplesQuery,
+        qualitySamples ? qualitySamples.then(rows => ({
+          count: rows.filter(row => row.status === "Pending").length, error: null,
+        })) : pendingSamplesQuery,
+        qualitySamples ? qualitySamples.then(rows => ({ data: rows.slice(0, 5), error: null })) : recentSamplesQuery,
       ]);
 
       /*
@@ -404,6 +405,7 @@ export default function Dashboard() {
        * =====================================================
        */
 
+      if (request !== loadNumber.current) return;
       setClientsCount(clientsResult.count || 0);
       setProjectsCount(projectsResult.count || 0);
       setTestsCount(testsResult.count || 0);
@@ -430,7 +432,7 @@ export default function Dashboard() {
         error
       );
     } finally {
-      setLoading(false);
+      if (request === loadNumber.current) setLoading(false);
     }
   }
 
@@ -451,6 +453,7 @@ export default function Dashboard() {
       .trim()
       .toLowerCase() === "branch_manager";
 
+  const canChooseQualityBranch = hasQualityBranchView(user);
   const selectedBranchName = selectedBranchId === null
     ? (language === "ar" ? "كل الفروع" : "All Branches")
     : getBranchLabel(selectedBranchId, language);
@@ -495,7 +498,7 @@ export default function Dashboard() {
           {/* ADMIN BRANCH FILTER */}
           {/* ============================= */}
 
-          {isAdmin && (
+          {(isAdmin || canChooseQualityBranch) && (
             <div className="ramz-branch-filter ramz-panel mb-6 rounded-2xl bg-white p-5">
 
               <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -520,6 +523,9 @@ export default function Dashboard() {
                     }
                     onChange={(e) => {
                       const value = e.target.value;
+                      if (canChooseQualityBranch) {
+                        setQualityBranchView(user, Number(value));
+                      }
 
                       if (value === "all") {
                         setSelectedBranchId(null);
@@ -532,11 +538,11 @@ export default function Dashboard() {
                     className="border border-gray-300 rounded-lg px-4 py-3 min-w-[220px] bg-white font-semibold"
                   >
 
-                    <option value="all">
+                    {isAdmin && <option value="all">
                       🌍 {language === "ar" ? "كل الفروع" : "All Branches"}
-                    </option>
+                    </option>}
 
-                    {BRANCHES.map((branch) => (
+                    {BRANCHES.filter(branch => !canChooseQualityBranch || branch.id === 1 || branch.id === 4).map((branch) => (
                       <option
                         key={branch.id}
                         value={branch.id}

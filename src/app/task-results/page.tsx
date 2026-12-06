@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { supabase } from "@/lib/supabase";
+import { getQualityBranchView } from "@/lib/qualityBranchView";
 import { getSavedUser } from "@/lib/auth";
 
 console.log("🔥🔥 THIS IS TASK RESULTS PAGE 🔥🔥");
@@ -399,6 +400,9 @@ try {
   /* =====================================================
      EXECUTE TASK QUERY
   ===================================================== */
+
+  const qualityBranch = getQualityBranchView(user);
+  if (qualityBranch !== null) tasksQuery = tasksQuery.eq("task_number_branch_id", qualityBranch);
 
   const {
     data: tasksData,

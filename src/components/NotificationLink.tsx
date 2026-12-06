@@ -5,15 +5,18 @@ import { useEffect, useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { supabase } from "@/lib/supabase";
 
-export default function NotificationLink() {
+export default function NotificationLink({ branchId = null }: { branchId?: number | null }) {
   const { language } = useLanguage();
   const [unread, setUnread] = useState(0);
   useEffect(() => {
     let active = true;
+    setUnread(0);
     async function refreshCount() {
       try {
-        const { count, error } = await supabase.from("ramz_notifications")
+        let query = supabase.from("ramz_notifications")
           .select("id", { count: "exact", head: true }).is("read_at", null);
+        if (branchId !== null) query = query.eq("branch_id", branchId);
+        const { count, error } = await query;
         if (active && !error) setUnread(count ?? 0);
       } catch {
         // The inbox can still be opened and refreshed directly.
@@ -31,7 +34,7 @@ export default function NotificationLink() {
       window.removeEventListener("focus", refreshCount);
       window.removeEventListener("ramz:notifications-read", refreshCount);
     };
-  }, []);
+  }, [branchId]);
 
   return (
     <Link href="/notifications" className="inline-flex items-center gap-2 rounded-md border px-3 py-2">

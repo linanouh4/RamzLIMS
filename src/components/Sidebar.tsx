@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { clearSavedUser, getSavedUser, saveUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
+import { getQualityBranchView } from "@/lib/qualityBranchView";
 import NotificationLink from "@/components/NotificationLink";
 import { disablePushDevice } from "@/lib/notificationDevice";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -109,6 +110,7 @@ const groups = [
     ["/quotations", "▧", t("عروض الأسعار", "Quotations"), leadAdmin || permitted("branch_manager", "accountant", "technical_manager", "quality_manager")],
   ] },
   { title: t("الإدارة", "Administration"), links: [
+    ["/branch-requests", "▤", t("طلبات الفروع", "Branch requests"), leadAdmin || permitted("branch_manager")],
     ["/employees", "◎", t("المستخدمون والموظفون", "Users and employees"), permitted("admin")],
     ["/job-offers", "+", t("العروض الوظيفية", "Job offers"), permitted("admin")],
   ] },
@@ -140,7 +142,7 @@ return (
         {roleError && <p role="alert">{roleError}</p>}
       </div>}
       <nav aria-label={t("القائمة الرئيسية", "Main navigation")}>
-        {user?.id && <div className="mb-3"><NotificationLink /></div>}
+        {user?.id && <div className="mb-3"><NotificationLink branchId={getQualityBranchView(user)} /></div>}
         {groups.map(group => <div key={group.title} className="ramz-nav-group">
           <h2>{group.title}</h2>
           {group.links.map(([href, icon, label]) => {
