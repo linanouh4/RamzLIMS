@@ -6,6 +6,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { clearSavedUser, getSavedUser, saveUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
+import NotificationLink from "@/components/NotificationLink";
+import { disablePushDevice } from "@/lib/notificationDevice";
 import { useLanguage } from "@/components/LanguageProvider";
 
 type Props = {
@@ -67,6 +69,7 @@ if (loggingOut) return;
 setLoggingOut(true);
 setLogoutError("");
 try {
+await disablePushDevice().catch(() => undefined);
 const { error } = await supabase.auth.signOut({ scope: "local" });
 if (error) throw error;
 clearSavedUser();
@@ -137,6 +140,7 @@ return (
         {roleError && <p role="alert">{roleError}</p>}
       </div>}
       <nav aria-label={t("القائمة الرئيسية", "Main navigation")}>
+        {user?.id && <div className="mb-3"><NotificationLink /></div>}
         {groups.map(group => <div key={group.title} className="ramz-nav-group">
           <h2>{group.title}</h2>
           {group.links.map(([href, icon, label]) => {

@@ -6,7 +6,7 @@ import ProtectedRoute from "@/components/ProtectedRoute";
 import { getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 
-const criteria = [
+const legacyCriteria = [
   ["1", "الأداء الوظيفي", "إنجاز العمل في الوقت المحدد"],
   ["2", "الأداء الوظيفي", "تقبّل التعليمات والتوجيهات والمهام من الرئيس المباشر"],
   ["3", "الأداء الوظيفي", "معرفة الأنظمة والتعليمات والإجراءات المتعلقة بالعمل"],
@@ -31,27 +31,13 @@ const details = [
 ] as const;
 
 type Detail = (typeof details)[number][0];
-type Criterion = (typeof criteria)[number][0];
-const maximumByCriterion: Record<Criterion, number> = {
-  "1": 8,
-  "2": 8,
-  "3": 8,
-  "4": 8,
-  "5": 8,
-  "6": 5,
-  "7": 5,
-  "8": 5,
-  "9": 5,
-  "10": 5,
-  "11": 7.5,
-  "13": 7.5,
-  "14": 7,
-  "15": 7,
-  "16": 6,
-};
+type Criterion = { id: string; group: string; label: string; maximum: string };
+type Template = { revision: number; criteria: Criterion[] };
+const scorePattern = /^[0-9]{1,4}(?:\.[0-9]{1,2})?$/;
+const formatScore = (score: number) => Math.round(score * 100) / 100;
 
 type Row = { grade?: string; maximum?: string; evaluation?: string; notes?: string };
-type Assessment = { details?: Partial<Record<Detail, string>>; rows?: Partial<Record<Criterion, Row>> };
+type Assessment = { details?: Partial<Record<Detail, string>>; rows?: Record<string, Row>; criteria?: Criterion[]; template_revision?: number };
 type SavedAssessment = { id: string; created_at: string; assessment: Assessment; manager_name: string | null; manager_signature: string | null };
 type Employee = { id: number; full_name: string | null; username: string };
 
@@ -68,6 +54,27 @@ function Competence() {
   const [listError, setListError] = useState(false);
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const [template, setTemplate] = useState<Template | null>(null);
+  const [templateError, setTemplateError] = useState(false);
+  const [draftCriteria, setDraftCriteria] = useState<Criterion[] | null>(null);
+  const [templateMessage, setTemplateMessage] = useState("");
+  const [savingTemplate, setSavingTemplate] = useState(false);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let active = true;
+    void (async () => {
+      try {
+        const { data, error } = await supabase.from("employee_competence_template")
+          .select("revision, criteria").single();
+        if (error || !data) throw error;
+        if (active) setTemplate(data as Template);
+      } catch {
+        if (active) setTemplateError(true);
+      }
+    })();
+    return () => { active = false; };
+  }, [isAdmin]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -109,8 +116,19 @@ function Competence() {
   const current = entry?.id === employeeId ? entry : undefined;
   const record = current ? history.find(({ id }) => id === recordId) : undefined;
   const assessment = record?.assessment ?? current?.value ?? {};
-  const canEdit = isAdmin && !record;
-  const total = criteria.reduce((sum, [id]) => sum + Number(assessment.rows?.[id]?.grade || 0), 0);
+  const storedCriteria = assessment.criteria ?? legacyCriteria.map(([id, group, label]) => ({
+    id, group, label, maximum: assessment.rows?.[id]?.maximum ?? "",
+  }));
+  const criteria = record ? storedCriteria : template?.criteria ?? [];
+  const isLegacyRecord = Boolean(record && !assessment.criteria);
+  const scoreColumns = isLegacyRecord
+    ? (["grade", "maximum", "evaluation", "notes"] as const)
+    : (["maximum", "grade", "notes"] as const);
+  const canEdit = isAdmin && !record && Boolean(template);
+  const total = criteria.reduce((sum, { id }) => sum + Number(assessment.rows?.[id]?.grade || 0), 0);
+  const totalMaximum = record && !assessment.criteria
+    ? 100
+    : criteria.reduce((sum, { maximum }) => sum + Number(maximum), 0);
   const employee = isAdmin ? employees.find(({ id }) => String(id) === employeeId) : user;
   const cell = "border border-slate-200 p-2 text-start align-top";
   const input = "w-full min-w-0 rounded border p-2 disabled:opacity-60";
@@ -121,15 +139,14 @@ function Competence() {
   }
 
   async function save() {
-    if (!canEdit || !current || saving) return;
+    if (!canEdit || !current || !template || saving || draftCriteria) return;
     if (!assessment.details?.date) {
       setMessage("يرجى تحديد تاريخ التقييم.");
       return;
     }
-    const scorePattern = /^[0-9]+(?:\.[0-9]{1,2})?$/;
-    const invalid = criteria.some(([id]) => {
+    const invalid = criteria.some(({ id, maximum }) => {
       const grade = assessment.rows?.[id]?.grade ?? "";
-      return !scorePattern.test(grade) || Number(grade) > maximumByCriterion[id];
+      return !scorePattern.test(grade) || Number(grade) > Number(maximum);
     });
     if (invalid) {
       setMessage("أدخلي الدرجة المستحقة لكل بند ضمن الحد الأقصى المبين.");
@@ -155,7 +172,9 @@ function Competence() {
         reader.readAsDataURL(blob);
       });
       const { data, error } = await supabase.rpc("sign_employee_competence", {
-        p_employee: employeeId, p_assessment: assessment, p_signature: signature,
+        p_employee: employeeId,
+        p_assessment: { ...assessment, template_revision: template.revision },
+        p_signature: signature,
       });
       if (error) throw error;
       const saved = (Array.isArray(data) ? data[0] : data) as SavedAssessment | undefined;
@@ -165,9 +184,44 @@ function Competence() {
       setEntry({ id: employeeId, value: null });
       setMessage("تم حفظ تقييم مستقل في سجل الموظف.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "تعذّر حفظ التقييم وتوقيعه.");
+      setMessage(error && typeof error === "object" && "message" in error ? String(error.message) : "تعذّر حفظ التقييم وتوقيعه.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  function moveCriterion(index: number, direction: -1 | 1) {
+    if (!draftCriteria) return;
+    const next = [...draftCriteria];
+    const destination = index + direction;
+    if (destination < 0 || destination >= next.length) return;
+    [next[index], next[destination]] = [next[destination], next[index]];
+    setDraftCriteria(next);
+  }
+
+  async function saveTemplate() {
+    if (!template || !draftCriteria || savingTemplate) return;
+    setTemplateMessage("");
+    setSavingTemplate(true);
+    try {
+      const { data, error } = await supabase.rpc("update_employee_competence_template", {
+        p_revision: template.revision,
+        p_criteria: draftCriteria,
+      });
+      if (error) throw error;
+      if (!data) throw new Error("تعذّر تأكيد حفظ الإعدادات.");
+      setTemplate(data as Template);
+      setDraftCriteria(null);
+      setEntry(previous => previous?.value
+        ? { ...previous, value: { details: previous.value.details } }
+        : previous);
+      setTemplateMessage("تم حفظ الإعدادات للتقييمات الجديدة.");
+    } catch (error) {
+      setTemplateMessage(error && typeof error === "object" && "message" in error
+        ? String(error.message)
+        : "تعذّر حفظ إعدادات التقييم.");
+    } finally {
+      setSavingTemplate(false);
     }
   }
 
@@ -178,6 +232,65 @@ function Competence() {
         <p className="text-sm text-slate-600">QF 602/09 · 1/1</p>
         <h1 className="text-2xl font-bold text-blue-900">نموذج كفاءة موظف</h1>
       </header>
+      {isAdmin && templateError && <p role="alert">تعذّر تحميل إعدادات النموذج. يرجى تحديث الصفحة.</p>}
+      {isAdmin && !templateError && !template && <p>جارٍ تحميل إعدادات النموذج…</p>}
+      {isAdmin && template && !draftCriteria && <button type="button" disabled={saving}
+        className="rounded-lg border bg-white px-4 py-2 print:hidden"
+        onClick={() => {
+          setTemplateMessage("");
+          setDraftCriteria(template.criteria);
+        }}>تعديل بنود ودرجات التقييم</button>}
+      {isAdmin && draftCriteria && <form
+        className="space-y-4 rounded-xl border bg-white p-4 print:hidden"
+        onSubmit={event => { event.preventDefault(); void saveTemplate(); }}>
+        <h2 className="text-lg font-bold">إعدادات نموذج التقييم</h2>
+        {current?.value?.rows && <p>حفظ الإعدادات يمسح درجات وملاحظات البنود في التقييم الجاري غير المحفوظ.</p>}
+        <fieldset disabled={savingTemplate} className="space-y-4">
+          {draftCriteria.map((criterion, index) => <div key={index} className="grid items-end gap-2 rounded-lg border p-3 sm:grid-cols-[6rem_1fr_2fr_8rem_auto]">
+            {([
+              ["id", "رقم البند", 4],
+              ["group", "المحور", 80],
+              ["label", "البند", 200],
+              ["maximum", "الدرجة القصوى", 7],
+            ] as const).map(([key, label, maxLength]) => <label key={key} className="grid gap-1">
+              {label}
+              <input className={input} required maxLength={maxLength}
+                inputMode={key === "maximum" ? "decimal" : key === "id" ? "numeric" : undefined}
+                value={criterion[key]} onChange={event => {
+                  const value = event.target.value;
+                  setDraftCriteria(draftCriteria.map((row, rowIndex) =>
+                    rowIndex === index ? { ...row, [key]: value } : row));
+                }} />
+            </label>)}
+            <div className="flex flex-wrap gap-1">
+              <button type="button" className="rounded border px-2 py-2" disabled={index === 0}
+                onClick={() => moveCriterion(index, -1)}>لأعلى</button>
+              <button type="button" className="rounded border px-2 py-2" disabled={index === draftCriteria.length - 1}
+                onClick={() => moveCriterion(index, 1)}>لأسفل</button>
+              <button type="button" className="rounded border px-2 py-2 text-red-700"
+                disabled={draftCriteria.length === 1}
+                onClick={() => setDraftCriteria(draftCriteria.filter((_, rowIndex) => rowIndex !== index))}>
+                حذف
+              </button>
+            </div>
+          </div>)}
+          <p className="font-semibold">المجموع الأقصى: {formatScore(draftCriteria.reduce(
+            (sum, row) => sum + (Number.isFinite(Number(row.maximum)) ? Number(row.maximum) : 0), 0
+          ))}</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="rounded border px-3 py-2" disabled={draftCriteria.length >= 40}
+              onClick={() => {
+                let next = 1;
+                while (draftCriteria.some(row => row.id === String(next))) next++;
+                setDraftCriteria([...draftCriteria, { id: String(next), group: "", label: "", maximum: "" }]);
+              }}>إضافة بند</button>
+            <button className="rounded bg-blue-700 px-4 py-2 text-white">حفظ الإعدادات</button>
+            <button type="button" className="rounded border px-3 py-2"
+              onClick={() => { setDraftCriteria(null); setTemplateMessage(""); }}>إلغاء</button>
+          </div>
+        </fieldset>
+      </form>}
+      {templateMessage && <p role="status" className="print:hidden">{templateMessage}</p>}
       {isAdmin && <label className="grid max-w-md gap-2 print:hidden">
         الموظف
         <select className={input} value={selected} disabled={saving} onChange={(event) => {
@@ -210,7 +323,7 @@ function Competence() {
           onClick={() => window.print()}>طباعة / حفظ PDF</button>}
       </div>}
       {!isAdmin && current && !record && <p>لا يوجد تقييم كفاءة محفوظ لك بعد.</p>}
-      {current && (isAdmin || record) && <form className="space-y-5 rounded-xl border bg-white p-4" onSubmit={(event) => {
+      {current && (record || (canEdit && !draftCriteria)) && <form className="space-y-5 rounded-xl border bg-white p-4" onSubmit={(event) => {
         event.preventDefault();
         void save();
       }}>
@@ -228,18 +341,23 @@ function Competence() {
         <div className="overflow-x-auto print:overflow-visible">
           <table className="w-full min-w-[760px] border-collapse text-sm print:min-w-0">
             <thead className="bg-slate-100"><tr>
-              {["م", "المحور", "البند", "الدرجة المستحقة", "الدرجة القصوى", "التقييم", "ملاحظات"].map((label) =>
-                <th key={label} scope="col" className={cell}>{label}</th>)}
+              <th scope="col" className={cell}>م</th>
+              <th scope="col" className={cell}>المحور</th>
+              <th scope="col" className={cell}>العنوان</th>
+              {scoreColumns.map(key => <th key={key} scope="col" className={cell}>
+                {key === "grade" ? (isLegacyRecord ? "الدرجة المستحقة" : "التقييم")
+                  : { maximum: "الدرجة القصوى", evaluation: "التقييم", notes: "ملاحظات" }[key]}
+              </th>)}
             </tr></thead>
             <tbody>
-              {criteria.map(([id, group, label]) => <tr key={id} className="print:break-inside-avoid">
+              {criteria.map(({ id, group, label, maximum }) => <tr key={id} className="print:break-inside-avoid">
                 <td className={cell}>{id}</td><td className={cell}>{group}</td>
                 <th scope="row" className={`${cell} font-medium`}>{label}</th>
-                {(["grade", "maximum", "evaluation", "notes"] as const).map((key) => <td key={key} className={cell}>
-                  {key === "maximum" ? (canEdit ? maximumByCriterion[id] : assessment.rows?.[id]?.maximum ?? "—")
+                {scoreColumns.map((key) => <td key={key} className={cell}>
+                  {key === "maximum" ? (maximum || "—")
                     : canEdit ? <input aria-label={`${{ grade: "الدرجة المستحقة", maximum: "الدرجة القصوى", evaluation: "تقييم", notes: "ملاحظات" }[key]} البند ${id}`}
                     className={input} type={key === "grade" ? "number" : "text"}
-                    min={0} max={key === "grade" ? maximumByCriterion[id] : undefined} step="0.01" maxLength={key === "notes" ? 320 : 100}
+                    min={0} max={key === "grade" ? Number(maximum) : undefined} step="0.01" maxLength={key === "notes" ? 320 : 100}
                     disabled={saving} value={assessment.rows?.[id]?.[key] ?? ""} onChange={(event) =>
                       update({ ...assessment, rows: { ...assessment.rows, [id]: { ...assessment.rows?.[id], [key]: event.target.value } } })} />
                     : (assessment.rows?.[id]?.[key] || "—")}
@@ -248,7 +366,7 @@ function Competence() {
             </tbody>
           </table>
         </div>
-        <p className="font-bold">المجموع: {Math.round(total * 100) / 100} من 100</p>
+        <p className="font-bold">المجموع: {formatScore(total)} من {formatScore(totalMaximum)}</p>
         {record?.manager_signature && <section className="break-inside-avoid rounded-lg border p-4">
           <h2 className="font-bold">توقيع مدير المختبر</h2>
           <p>{record.manager_name}</p>

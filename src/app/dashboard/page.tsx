@@ -4,6 +4,7 @@ import { useUiText } from "@/lib/uiText";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { disablePushDevice } from "@/lib/notificationDevice";
 import { getSavedUser, clearSavedUser } from "@/lib/auth";
 import Sidebar from "@/components/Sidebar";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -434,6 +435,7 @@ export default function Dashboard() {
   }
 
   const logout = async () => {
+    await disablePushDevice().catch(() => undefined);
     await supabase.auth.signOut();
     clearSavedUser();
     router.push("/");
