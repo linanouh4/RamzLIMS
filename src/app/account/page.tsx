@@ -271,7 +271,7 @@ function Account() {
   const selected = selectedId === null ? own : employee;
 
   return (
-    <main dir={language === "ar" ? "rtl" : "ltr"} className="mx-auto max-w-5xl space-y-5 p-6">
+    <main dir={language === "ar" ? "rtl" : "ltr"} className="mx-auto w-full min-w-0 max-w-5xl space-y-5 p-4 sm:p-6">
       <header className="flex items-center gap-4">
         <BackButton href={own?.role === "technician" ? "/technician" : "/dashboard"} />
         <h1 className="text-2xl font-bold">{t("إدارة الحساب", "Account settings")}</h1>
@@ -293,7 +293,7 @@ function Account() {
       {error && <p role="alert">{t("تعذّر تحميل بيانات الحساب المطلوبة.", "Could not load the requested account details.")}</p>}
       {!selected && !error && <p role="status">{t("جارٍ تحميل الحساب…", "Loading account…")}</p>}
       {selected && (
-        <section key={selected.id} className="grid gap-4 md:grid-cols-2">
+        <section key={selected.id} className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <h2 className="font-semibold md:col-span-2">{selected.full_name || selected.username}</h2>
           <SignatureForm profile={selected} own={selectedId === null} t={t} />
           <PasswordForm profile={selected} own={selectedId === null} t={t} />

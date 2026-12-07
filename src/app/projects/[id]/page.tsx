@@ -6,9 +6,21 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { supabase } from "@/lib/supabase";
+import { deleteAssignedTask } from "@/lib/deleteAssignedTask";
 import { getSavedUser } from "@/lib/auth";
 import ExternalTestRequestForm, { RequestFields, requestFields, reviewFields, approvalFields, toDraft, toPayload, validateReview, printExternalForm, type RequestDraft } from "@/components/ExternalTestRequestForm";
 import { permissions } from "@/lib/permissions";
+
+type TaskEdit = {
+  id: number;
+  task_name: string | null;
+  task_description: string | null;
+  priority: string | null;
+  technician_id: number | null;
+  started: boolean;
+};
+
+type RequestEdit = { id: number; updated_at: string | null };
 
 export default function ProjectDetailsPage() {
   const ui = useUiText();
@@ -33,6 +45,8 @@ export default function ProjectDetailsPage() {
 
   const [showTaskModal, setShowTaskModal] = useState(false);
   const [showRequestModal, setShowRequestModal] = useState(false);
+  const [taskEdit, setTaskEdit] = useState<TaskEdit | null>(null);
+  const [requestEdit, setRequestEdit] = useState<RequestEdit | null>(null);
 
   const [technicians, setTechnicians] = useState<any[]>([]);
 
@@ -51,7 +65,7 @@ export default function ProjectDetailsPage() {
   const [savingTask, setSavingTask] = useState(false);
 
   useEffect(() => {
-    if (!showTaskModal && linkTaskId === null) return;
+    if ((!showTaskModal || taskEdit) && linkTaskId === null) return;
     let active = true;
     setSampleTestId("");
     setChoices([]);
@@ -84,7 +98,7 @@ export default function ProjectDetailsPage() {
       if (active) setChoiceMessage("تعذّر تحميل فحوصات المشروع. يرجى إعادة فتح النافذة للمحاولة.");
     });
     return () => { active = false; };
-  }, [id, showTaskModal, linkTaskId, ui]);
+  }, [id, showTaskModal, taskEdit, linkTaskId, ui]);
 
   const sampleTestPicker = (
     <div className="mb-4">
@@ -219,8 +233,64 @@ export default function ProjectDetailsPage() {
   // SAVE TASK
   // =========================
 
+  function openTaskEditor(task: any) {
+    setTaskEdit({
+      id: task.id,
+      task_name: task.task_name,
+      task_description: task.task_description,
+      priority: task.priority,
+      technician_id: task.technician_id,
+      started: Boolean(task.arrival_time || task.started_at || task.completed_at
+        || (task.status && task.status !== "بانتظار البدء")),
+    });
+    setTechnicianId(String(task.technician_id ?? ""));
+    setTaskName(task.task_name ?? "");
+    setTaskDescription(task.task_description ?? "");
+    setPriority(task.priority ?? "عادي");
+    setShowTaskModal(true);
+  }
+
+  function closeTaskModal() {
+    setShowTaskModal(false);
+    setTaskEdit(null);
+    setTechnicianId("");
+    setTaskName("");
+    setTaskDescription("");
+    setPriority("عادي");
+    setTestType("");
+  }
+
   async function saveTask() {
     if (savingTask) return;
+    if (taskEdit) {
+      if (!isAdmin || !taskName.trim()) {
+        alert(ui("الرجاء إدخال اسم المهمة"));
+        return;
+      }
+      setSavingTask(true);
+      try {
+        const { id: taskId, started, ...expected } = taskEdit;
+        const { data, error } = await supabase.rpc("admin_update_assigned_task", {
+          p_task_id: taskId,
+          p_expected: expected,
+          p_changes: {
+            task_name: taskName.trim(),
+            task_description: taskDescription.trim() || null,
+            priority,
+            technician_id: started || !technicianId ? expected.technician_id : Number(technicianId),
+          },
+        });
+        if (error) throw error;
+        if (data !== true) throw new Error(ui("المهمة غير موجودة. حدّثي قائمة المهام."));
+        closeTaskModal();
+        await loadTasks();
+      } catch (error: any) {
+        alert(error?.message || ui("تعذر تأكيد حفظ المهمة. يرجى تحديث القائمة قبل إعادة المحاولة."));
+      } finally {
+        setSavingTask(false);
+      }
+      return;
+    }
     if (!canAssignTask) {
       alert(ui("ليس لديك صلاحية إسناد المهام."));
       return;
@@ -271,12 +341,7 @@ export default function ProjectDetailsPage() {
 
     alert(ui("تم إسناد المهمة بنجاح"));
 
-    setShowTaskModal(false);
-    setTechnicianId("");
-    setTaskName("");
-    setTaskDescription("");
-    setPriority("عادي");
-    setTestType("");
+    closeTaskModal();
 
     await loadTasks();
     } catch {
@@ -347,9 +412,46 @@ export default function ProjectDetailsPage() {
   // SAVE CLIENT CONTRACT
   // =========================
 
+  function openRequestEditor(request: any) {
+    setRequestEdit({ id: request.id, updated_at: request.updated_at });
+    setOrderNo(request.order_no ?? "");
+    setRequestDate(request.request_date ?? "");
+    setRequestContactPerson(request.contact_person ?? "");
+    setRequestTelephone(request.telephone ?? "");
+    setSampleKind(request.sample_kind ?? "");
+    setSampleQuantity(String(request.quantity ?? ""));
+    setRequestedTest(request.requested_test ?? "");
+    setTestMethod(request.test_method ?? "");
+    setPaymentMethod(request.payment_method ?? "");
+    setRequestExtras(toDraft(request, requestFields));
+    setShowRequestModal(true);
+  }
+
+  async function deleteExternalRequest(request: any) {
+    if (!isAdmin || savingRequest || !window.confirm(
+      ui("حذف طلب الفحص نهائيًا وإيقاف رابط الموافقة؟") + "\n" + request.request_no
+    )) return;
+    setSavingRequest(true);
+    try {
+      const { data, error } = await supabase.rpc("admin_manage_external_test_request", {
+        p_request_id: request.id,
+        p_expected_updated_at: request.updated_at,
+        p_delete: true,
+        p_changes: null,
+      });
+      if (error) throw error;
+      if (data !== true) throw new Error(ui("طلب الفحص غير موجود. حدّثي الصفحة."));
+      await loadExternalRequests();
+    } catch (error: any) {
+      alert(error?.message || ui("تعذّر حذف طلب الفحص."));
+    } finally {
+      setSavingRequest(false);
+    }
+  }
+
  async function saveExternalRequest() {
   if (savingRequest) return;
-  if (!canCreateContract) {
+  if (requestEdit ? !isAdmin : !canCreateContract) {
     alert(ui("ليس لديك صلاحية إنشاء عقد العميل."));
     return;
   }
@@ -368,6 +470,42 @@ export default function ProjectDetailsPage() {
     alert(ui("عدد العينات يجب أن يكون عددًا صحيحًا موجبًا."));
     return;
   }
+  if (requestEdit) {
+    if (!requestDate) { alert(ui("يرجى تحديد تاريخ الطلب.")); return; }
+    if (!window.confirm(ui("إذا تغيّرت بيانات الطلب، ستُلغى الموافقات السابقة ويصدر رابط جديد للعميل. متابعة؟"))) return;
+    setSavingRequest(true);
+    try {
+      const { data, error } = await supabase.rpc("admin_manage_external_test_request", {
+        p_request_id: requestEdit.id,
+        p_expected_updated_at: requestEdit.updated_at,
+        p_delete: false,
+        p_changes: {
+          ...toPayload(requestExtras, requestFields),
+          ...(isDrillingRequest ? { sample_type: null, sample_receiving_date: null, sample_quantity_or_weight: null } : {}),
+          order_no: orderNo.trim() || null,
+          request_date: requestDate,
+          contact_person: requestContactPerson.trim() || null,
+          telephone: requestTelephone.trim() || null,
+          sample_kind: isDrillingRequest ? "تربة" : sampleKind.trim(),
+          quantity: !isDrillingRequest && sampleQuantity ? Number(sampleQuantity) : null,
+          requested_test: requestedTest.trim(),
+          test_method: isDrillingRequest ? null : testMethod.trim() || null,
+          payment_method: paymentMethod || null,
+        },
+      });
+      if (error) throw error;
+      if (data !== true) throw new Error(ui("طلب الفحص غير موجود. حدّثي الصفحة."));
+      setShowRequestModal(false);
+      setRequestEdit(null);
+      await loadExternalRequests();
+    } catch (error: any) {
+      alert(error?.message || ui("تعذّر حفظ طلب الفحص."));
+    } finally {
+      setSavingRequest(false);
+    }
+    return;
+  }
+
   setSavingRequest(true);
 
   try {
@@ -1230,6 +1368,9 @@ async function loadProject() {
         test_type,
         sample_test_id,
         is_test,
+        arrival_time,
+        started_at,
+        completed_at,
         users:technician_id (
           id,
           full_name,
@@ -1256,6 +1397,18 @@ async function loadProject() {
   // =========================
   // DELETE TEST TASKS
   // =========================
+
+  async function deleteProjectTask(taskId: number, taskName: string) {
+    if (!isAdmin || deletingTasks) return;
+    setDeletingTasks(true);
+    try {
+      if (await deleteAssignedTask(taskId, taskName, ui)) {
+        setTasks((previous) => previous.filter((task) => task.id !== taskId));
+      }
+    } finally {
+      setDeletingTasks(false);
+    }
+  }
 
   async function deleteTestTasks() {
     if (!isAdmin) {
@@ -1344,7 +1497,7 @@ async function loadProject() {
   return (
     <ProtectedRoute>
 
-      <div className="p-8 min-h-screen bg-gray-100">
+      <div className="min-h-screen bg-gray-100 p-4 sm:p-8">
 
         {/* HEADER */}
 
@@ -1362,7 +1515,7 @@ async function loadProject() {
 
         <div className="bg-white rounded-xl shadow p-6 mb-6">
 
-          <div className="flex justify-between items-start">
+          <div className="flex flex-wrap items-start justify-between gap-3">
 
             <div>
 
@@ -1443,7 +1596,7 @@ async function loadProject() {
 
         <div className="bg-white rounded-xl shadow p-6 mb-6">
 
-          <div className="flex justify-between items-center mb-5">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
 
             <div>
 
@@ -1460,6 +1613,7 @@ async function loadProject() {
             {canCreateContract && (
               <button
                 onClick={() => {
+                  setRequestEdit(null);
                   resetExternalRequestForm();
                   setShowRequestModal(true);
                 }}
@@ -1620,6 +1774,15 @@ async function loadProject() {
                       </div>
 
                     </div>
+
+                    {isAdmin && (
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        <button type="button" disabled={savingRequest} onClick={() => openRequestEditor(request)}
+                          className="rounded border bg-white px-4 py-2">{ui("تعديل طلب الفحص")}</button>
+                        <button type="button" disabled={savingRequest} onClick={() => void deleteExternalRequest(request)}
+                          className="rounded border border-red-300 bg-white px-4 py-2 text-red-700">{ui("حذف طلب الفحص")}</button>
+                      </div>
+                    )}
 
                     {/* CUSTOMER APPROVAL */}
 
@@ -1986,7 +2149,7 @@ async function loadProject() {
 
         <div className="bg-white rounded-xl shadow p-6 mb-6">
 
-          <div className="flex justify-between items-center mb-4">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
 
             <h3 className="text-xl font-bold">
               {ui("المهام المسندة")}
@@ -2034,7 +2197,7 @@ async function loadProject() {
                     }`}
                   >
 
-                    <div className="flex justify-between items-start gap-4">
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
 
                       <div>
 
@@ -2054,60 +2217,16 @@ async function loadProject() {
 
                         </div>
 
-                        {isAdmin &&
-                          task.is_test === true && (
-
-                            <button
-                              onClick={async () => {
-
-                                const confirmed =
-                                  window.confirm(
-                                    ui("هل تريد حذف المهمة رقم") + " " + (task.branch_task_number ?? "—") + ui("؟")
-                                  );
-
-                                if (!confirmed) {
-                                  return;
-                                }
-
-                                const {
-                                  error,
-                                } =
-                                  await supabase
-                                    .from("tasks")
-                                    .delete()
-                                    .eq(
-                                      "id",
-                                      task.id
-                                    )
-                                    .eq(
-                                      "is_test",
-                                      true
-                                    );
-
-                                if (error) {
-                                  alert(
-                                    ui("خطأ في حذف المهمة:\n") +
-                                      error.message
-                                  );
-                                  return;
-                                }
-
-                                setTasks(
-                                  (prev) =>
-                                    prev.filter(
-                                      (item) =>
-                                        item.id !==
-                                        task.id
-                                    )
-                                );
-
-                              }}
-                              className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg mt-2"
-                            >
-                              {ui("🗑️ حذف المهمة")}
-                            </button>
-
-                          )}
+                        {isAdmin && (
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            <button type="button" disabled={deletingTasks} onClick={() => openTaskEditor(task)}
+                              className="rounded-lg border bg-white px-4 py-2">{ui("تعديل المهمة")}</button>
+                            <button type="button" disabled={deletingTasks}
+                              onClick={() => void deleteProjectTask(task.id, task.task_name)}
+                              className="rounded-lg bg-red-600 px-4 py-2 text-white hover:bg-red-700 disabled:opacity-60"
+                            >{ui("🗑️ حذف المهمة")}</button>
+                          </div>
+                        )}
 
                         <p className="text-sm text-gray-600 mt-1">
                           {task.task_description ||
@@ -2246,7 +2365,7 @@ async function loadProject() {
           <div className="bg-white rounded-xl p-6 w-full max-w-lg">
 
             <h2 className="text-2xl font-bold mb-6">
-              {ui("📋 إسناد مهمة لفني")}
+              {ui(taskEdit ? "تعديل المهمة" : "📋 إسناد مهمة لفني")}
             </h2>
 
             <div className="mb-4">
@@ -2257,6 +2376,7 @@ async function loadProject() {
 
               <select
                 value={technicianId}
+                disabled={taskEdit?.started || savingTask}
                 onChange={(e) =>
                   setTechnicianId(e.target.value)
                 }
@@ -2267,6 +2387,9 @@ async function loadProject() {
                   {ui("اختر الفني")}
                 </option>
 
+                {taskEdit && technicianId && !technicians.some(tech => String(tech.id) === technicianId) && (
+                  <option value={technicianId}>{ui("الفني الحالي")}</option>
+                )}
                 {technicians.map((tech) => (
 
                   <option
@@ -2282,6 +2405,7 @@ async function loadProject() {
 
             </div>
 
+            {!taskEdit && <>
             <div className="mb-4">
 
               <label className="block mb-2 font-medium">
@@ -2317,6 +2441,7 @@ async function loadProject() {
             </div>
 
             {testType !== "soil-drilling" && sampleTestPicker}
+            </>}
 
             <div className="mb-4">
 
@@ -2370,6 +2495,9 @@ async function loadProject() {
                 className="w-full border rounded-lg p-3"
               >
 
+                {priority && !["منخفضة", "عادي", "عالية"].includes(priority) && (
+                  <option value={priority}>{ui(priority)}</option>
+                )}
                 <option value="منخفضة">
                   {ui("منخفضة")}
                 </option>
@@ -2389,9 +2517,8 @@ async function loadProject() {
             <div className="flex justify-end gap-3">
 
               <button
-                onClick={() =>
-                  setShowTaskModal(false)
-                }
+                onClick={closeTaskModal}
+                disabled={savingTask}
                 className="border border-gray-300 px-5 py-2 rounded-lg"
               >
                 {ui("إلغاء")}
@@ -2436,7 +2563,7 @@ async function loadProject() {
         <div role="dialog" aria-modal="true" aria-labelledby="qf-create-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-xl bg-white p-6">
             <header className="mb-5 flex items-start justify-between border-b pb-3">
-              <div><h2 id="qf-create-title" className="text-xl font-bold">{ui("إنشاء طلب فحص خارجي")}</h2>
+              <div><h2 id="qf-create-title" className="text-xl font-bold">{ui(requestEdit ? "تعديل طلب الفحص" : "إنشاء طلب فحص خارجي")}</h2>
                 <p dir="ltr">{ui("External Test Request · QF 701/02")}</p>
                 <small>{ui("الإصدار/المراجعة 2/4 · تاريخ المراجعة 12/08/2026")}</small></div>
               <button aria-label={ui("إغلاق")} disabled={savingRequest} onClick={() => setShowRequestModal(false)}>✕</button>
@@ -2506,8 +2633,8 @@ async function loadProject() {
 <RequestFields fields={requestFields.filter(field => field.key === "sample_quantity_or_weight")} value={requestExtras} onChange={setRequestExtras} /></div>
   </>
 )}</div></fieldset>
-<fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("المراجعة الفنية عند الاستلام")}</legend><div className="grid gap-3 sm:grid-cols-2"><div className="sm:col-span-2"><p className="mb-3 text-sm">{ui("يستكمل المدير الفني هذه البيانات ويوقّع المراجعة بعد حفظ الطلب.")}</p>
-<RequestFields fields={reviewFields} value={creationReview} onChange={setCreationReview} disabled={savingRequest || currentUser?.role !== "technical_manager"} /></div></div></fieldset>
+{!requestEdit && <fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("المراجعة الفنية عند الاستلام")}</legend><div className="grid gap-3 sm:grid-cols-2"><div className="sm:col-span-2"><p className="mb-3 text-sm">{ui("يستكمل المدير الفني هذه البيانات ويوقّع المراجعة بعد حفظ الطلب.")}</p>
+<RequestFields fields={reviewFields} value={creationReview} onChange={setCreationReview} disabled={savingRequest || currentUser?.role !== "technical_manager"} /></div></div></fieldset>}
 <fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("تسليم النتائج والمسائل المالية")}</legend><div className="grid gap-3 sm:grid-cols-2"><div className="sm:col-span-2"><RequestFields fields={requestFields.filter(field => ["sample_code", "results_delivery_date", "results_delivery_method"].includes(field.key))} value={requestExtras} onChange={setRequestExtras} /></div><label>{ui("طريقة الدفع")}<select className="mt-1 block w-full rounded border p-2" value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value)}><option value="">{ui("يرجى الاختيار")}</option><option value="Cash">{ui("نقدي")}</option><option value="Check">{ui("شيك")}</option><option value="Bank Transfer">{ui("تحويل بنكي")}</option><option value="Account">{ui("على الحساب")}</option></select></label></div></fieldset>
 <fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("موافقة العميل وقرار مدير المختبر")}</legend><div className="grid gap-3 sm:grid-cols-2"><p>{ui("موافقة العميل أو ممثله المخوّل")}<br/><small>{ui("توقيع من الرابط، أو توثيق موافقة واتساب/بريد أو أمر شراء بعد حفظ الطلب.")}</small></p><p>{ui("قرار مدير المختبر")}<br/><small>{ui("مقبول للتنفيذ / مرفوض / معلق حتى استكمال البيانات.")}</small></p></div></fieldset>
             {/* BUTTONS */}
@@ -2531,7 +2658,7 @@ async function loadProject() {
               >
                 {savingRequest
                   ? ui("جارٍ حفظ طلب الفحص...")
-                  : ui("حفظ طلب الفحص وإصدار الرابط")}
+                  : ui(requestEdit ? "حفظ التعديل" : "حفظ طلب الفحص وإصدار الرابط")}
               </button>
 
             </div>

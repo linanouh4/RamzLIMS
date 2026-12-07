@@ -9,10 +9,12 @@ export default async function VerifyReport({params}:{params:Promise<{code:string
   return <main dir="rtl" className="mx-auto w-full max-w-5xl p-4">
     <h1 className="text-xl font-bold">التحقق من تقرير المختبر · Report verification</h1>
     <p className="my-3">{report.report_no} · إصدار / Version {report.revision} · {new Date(report.issued_at).toLocaleDateString("en-GB",{timeZone:"Asia/Riyadh"})}</p>
-    {report.current?<><p className="mb-2 font-bold text-green-800">إصدار ساري · Current issue</p>
+    {report.withdrawn
+      ? <p className="font-bold text-amber-800">إصدار مسحوب · Withdrawn issue</p>
+      : report.current?<><p className="mb-2 font-bold text-green-800">إصدار ساري · Current issue</p>
       <a className="text-blue-800 underline" href={pdf}>فتح صفحات النتائج المعتمدة · Open verified results</a>
       <iframe className="mt-3 h-[75vh] w-full border" src={pdf} title="نتائج التقرير المعتمدة / Verified report results"/></>:
       <><p className="font-bold text-amber-800">تم استبدال هذا الإصدار · This issue has been superseded</p>
-      <a className="text-blue-800 underline" href={"/report-check/"+report.latest}>عرض الإصدار الحالي · View current issue</a></>}
+      {report.latest && <a className="text-blue-800 underline" href={"/report-check/"+report.latest}>عرض الإصدار الحالي · View current issue</a>}</>}
   </main>;
 }

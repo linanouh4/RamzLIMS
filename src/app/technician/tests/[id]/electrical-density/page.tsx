@@ -50,9 +50,9 @@ function Worksheet() {
     } catch { setMessage("تعذّر الحفظ. يرجى التحقق من حالة المهمة وآخر نسخة محفوظة."); }
     finally { setBusy(false); }
   }
-  return <main className="p-6"><BackButton onClick={() => history.back()}/><h1 className="my-4 text-xl font-bold">الكثافة الحقلية بالجهاز الكهربائي / Electrical Density Gauge · ASTM D7830</h1>
+  return <main className="min-w-0 p-4 sm:p-6"><BackButton onClick={() => history.back()}/><h1 className="my-4 text-xl font-bold">الكثافة الحقلية بالجهاز الكهربائي / Electrical Density Gauge · ASTM D7830</h1>
     <p role="status">{message}</p>{loaded && <><fieldset disabled={!editable || busy}><div className="grid gap-3 sm:grid-cols-3">{fields.map(field => <label key={field}>{field}<input className="block w-full border p-2" value={header[field] || ""} onChange={e => setHeader({...header,[field]:e.target.value})}/></label>)}</div>
-    <div className="my-5 overflow-x-auto"><table><thead><tr>{["#",...columns,"Compaction %","Result / النتيجة"].map(c => <th key={c}>{c}</th>)}</tr></thead><tbody>{rows.map((row,i) => {
+    <div className="my-5 overflow-x-auto" role="region" aria-label="قراءات الكثافة الحقلية" tabIndex={0}><table><thead><tr>{["#",...columns,"Compaction %","Result / النتيجة"].map(c => <th key={c}>{c}</th>)}</tr></thead><tbody>{rows.map((row,i) => {
       const mdd=Number(header["MDD (g/cm³)"]), dry=Number(row[5]), required=Number(header["Required compaction (%)"]);
       const pct=mdd>0 && dry>0 ? 100*dry/mdd : null;
       return <tr key={i}><td>{i+1}</td>{row.map((value,j) => <td key={j}><input aria-label={columns[j]+" "+(i+1)} type={j ? "number":"text"} step="any" className="w-full min-w-20 border p-1" value={value} onChange={e=>setRows(rows.map((old,k)=>k===i ? old.map((v,l)=>l===j ? e.target.value:v):old))}/></td>)}<td>{pct?.toFixed(1)}</td><td>{pct!==null && required>0 ? (pct>=required?"مطابق / Pass":"غير مطابق / Fail"):""}</td></tr>;

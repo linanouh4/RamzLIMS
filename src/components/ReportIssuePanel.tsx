@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
+import { getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { base64, prepareReport } from "@/lib/reportIssuePdf";
 
-type Issue = {token:string; revision:number; report_no:string};
+type Issue = {token:string; revision:number; report_no:string; withdrawn_at?:string|null; withdrawal_reason?:string|null};
 type Preview = {token:string; previous:string|null; number:string; full:Blob; results:Blob; fullUrl:string; resultsUrl:string; origin:string};
 function publicOrigin() {
   const configured = process.env.NEXT_PUBLIC_REPORT_VERIFY_ORIGIN;
@@ -32,6 +33,9 @@ export default function ReportIssuePanel({sampleId,approved}:{sampleId:number;ap
   const [busy,setBusy]=useState(false),[error,setError]=useState("");
   const [preview,setPreview]=useState<Preview|null>(null);
   const [reviewed,setReviewed]=useState(false);
+  const [withdrawing,setWithdrawing]=useState(false);
+  const [reason,setReason]=useState("");
+  const isAdmin=getSavedUser()?.role.trim().toLowerCase()==="admin";
   useEffect(()=>{
     let active=true;
     void supabase.rpc("report_issue_latest",{p_sample:sampleId}).then(({data,error})=>{
@@ -63,8 +67,23 @@ export default function ReportIssuePanel({sampleId,approved}:{sampleId:number;ap
       setIssue({token:preview.token,revision:Number(data),report_no:preview.number});setPreview(null);
     }catch(e){setError(errorText(e));}finally{setBusy(false);}
   }
+  async function withdraw(){
+    const explanation=reason.trim();
+    if(!issue || issue.withdrawn_at || !isAdmin || busy || !explanation)return;
+    if(!window.confirm(t("سيُسحب هذا الإصدار وتُحذف ملفات PDF المحفوظة له نهائيًا. تأكيد السحب؟",
+      "Withdraw this issue and permanently delete its stored PDFs?")))return;
+    setBusy(true);setError("");
+    try{
+      const {data,error}=await supabase.rpc("admin_withdraw_report_issue",{
+        p_sample:sampleId,p_token:issue.token,p_reason:explanation
+      });
+      if(error)throw error;
+      setIssue({...issue,withdrawn_at:String(data),withdrawal_reason:explanation});
+      setPreview(null);setReviewed(false);setWithdrawing(false);setReason("");
+    }catch(e){setError(errorText(e));}finally{setBusy(false);}
+  }
   async function download(){
-    if(!issue)return;
+    if(!issue || issue.withdrawn_at)return;
     setBusy(true);setError("");
     try{
       const {data,error}=await supabase.rpc("report_issue_download",{p_token:issue.token});if(error||!data)throw error||Error("File unavailable");
@@ -78,9 +97,29 @@ export default function ReportIssuePanel({sampleId,approved}:{sampleId:number;ap
   return <section className="mx-auto mb-5 max-w-5xl rounded-xl bg-white p-6 shadow print:hidden">
     <h2 className="mb-3 text-xl font-bold">{t("إصدار تقرير PDF برمز تحقق","Issue a PDF with a verification QR")}</h2>
     {issue && <div className="mb-4 flex flex-wrap items-center gap-4"><strong>{issue.report_no} · {t("الإصدار","Version")} {issue.revision}</strong>
-      <button type="button" disabled={busy} onClick={download} className={btn}>{t("تنزيل النسخة الكاملة الصادرة","Download issued PDF")}</button>
+      {issue.withdrawn_at
+        ? <span className="font-semibold text-amber-800">{t("إصدار مسحوب","Withdrawn issue")}</span>
+        : <button type="button" disabled={busy} onClick={download} className={btn}>{t("تنزيل النسخة الكاملة الصادرة","Download issued PDF")}</button>}
+      {isAdmin && !issue.withdrawn_at && <button type="button" disabled={busy}
+        onClick={()=>setWithdrawing(true)} className="rounded border border-red-200 px-4 py-2 text-red-800">
+        {t("سحب الإصدار وحذف ملفاته","Withdraw issue and delete files")}
+      </button>}
       <a target="_blank" rel="noreferrer" className="underline" href={"/report-check/"+issue.token}>{t("صفحة التحقق","Verification page")}</a></div>}
-    <fieldset disabled={busy || !ready} onChange={invalidate} className="grid gap-3 sm:grid-cols-2">
+    {issue?.withdrawn_at && isAdmin && issue.withdrawal_reason &&
+      <p className="mb-3 text-sm text-slate-700">{t("سبب السحب","Reason for withdrawal")} · {issue.withdrawal_reason}</p>}
+    {withdrawing && issue && !issue.withdrawn_at && <form className="mb-4 space-y-2 rounded border p-3"
+      onSubmit={event=>{event.preventDefault();void withdraw();}}>
+      <label className="block">{t("سبب سحب الإصدار","Reason for withdrawal")}
+        <textarea className={input} required maxLength={500} value={reason} disabled={busy}
+          onChange={event=>setReason(event.target.value)} />
+      </label>
+      <button type="submit" disabled={busy || !reason.trim()} className="rounded bg-red-800 px-4 py-2 text-white disabled:opacity-50">
+        {t("سحب الإصدار","Withdraw issue")}
+      </button>
+      <button type="button" disabled={busy} className="ms-3 underline"
+        onClick={()=>{setWithdrawing(false);setReason("");}}>{t("إلغاء","Cancel")}</button>
+    </form>}
+    <fieldset disabled={busy || !ready || withdrawing} onChange={invalidate} className="grid gap-3 sm:grid-cols-2">
       <label>{t("رقم التقرير كما في الملف","Report number as printed")}<input className={input} maxLength={100} value={number} onChange={e=>setNumber(e.target.value)}/></label>
       <label>{t("PDF غير محمي، قبل إضافة رمز التحقق","Unprotected PDF without a verification QR")}<input className={input} type="file" accept="application/pdf,.pdf" onChange={e=>setFile(e.target.files?.[0] || null)}/></label>
       <label className="sm:col-span-2">{t("صفحات النتائج التي يراها العميل ويُطبع عليها الرمز، مثل 1-2 أو 1,3","Result pages to stamp and share, e.g. 1-2 or 1,3")}<input className={input} dir="ltr" value={pages} onChange={e=>setPages(e.target.value)} /></label>

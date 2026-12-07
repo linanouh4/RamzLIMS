@@ -192,7 +192,7 @@ async function deleteUser(id: number) {
 }
   return (
     <ProtectedRoute adminOnly={true}>
-      <main className="min-h-screen bg-gray-100 p-8">
+      <main className="min-h-screen bg-gray-100 p-4 sm:p-8">
         <div className="flex flex-col gap-6 mb-8 md:flex-row md:justify-between md:items-end">
           <div className="flex items-center gap-3">
             <BackButton href="/dashboard" replace />
@@ -212,7 +212,7 @@ async function deleteUser(id: number) {
           </button>
         </div>
 
-        <div className="bg-white rounded-xl shadow overflow-hidden">
+        <div className="ramz-table-scroll bg-white rounded-xl shadow overflow-hidden" role="region" aria-label={ui("المستخدمون والموظفون")} tabIndex={0}>
           {loading ? (
             <div className="p-6 text-center">{ui("Loading users...")}</div>
           ) : users.length === 0 ? (

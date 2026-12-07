@@ -54,7 +54,7 @@ export default function ReportsPage() {
           </div>
         </div>
 
-        <div className="bg-white rounded-xl shadow overflow-hidden">
+        <div className="ramz-table-scroll bg-white rounded-xl shadow overflow-hidden" role="region" aria-label={ui("Reports")} tabIndex={0}>
           {loading ? (
             <div className="p-6 text-center">{ui("Loading reports...")}</div>
           ) : reports.length === 0 ? (

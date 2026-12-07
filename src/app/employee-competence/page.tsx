@@ -190,6 +190,35 @@ function Competence() {
     }
   }
 
+  async function deleteAssessment() {
+    if (!isAdmin || !record || saving) return;
+    const employeeName = employee?.full_name || employee?.username || "الموظف المحدد";
+    const date = record.assessment.details?.date || "بدون تاريخ تقييم";
+    if (!window.confirm(`هل تريدين حذف تقييم ${employeeName} (${date}) نهائيًا؟`)) return;
+
+    setSaving(true);
+    setMessage("");
+    try {
+      const { data, error } = await supabase.rpc("admin_delete_employee_competence", {
+        p_assessment_id: record.id,
+        p_employee_id: employeeId,
+      });
+      if (error) throw error;
+      if (data !== true) {
+        setMessage("التقييم لم يعد موجودًا في سجل هذا الموظف. حدّثي الصفحة.");
+        return;
+      }
+      const remaining = history.filter(({ id }) => id !== record.id);
+      setHistory(remaining);
+      setRecordId(remaining[0]?.id ?? "");
+      setMessage("تم حذف التقييم من سجل الموظف.");
+    } catch {
+      setMessage("تعذّر حذف التقييم. حدّثي الصفحة للتحقق من السجل قبل إعادة المحاولة.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function moveCriterion(index: number, direction: -1 | 1) {
     if (!draftCriteria) return;
     const next = [...draftCriteria];
@@ -321,6 +350,9 @@ function Competence() {
         </label>
         {record && <button type="button" className="rounded-lg border bg-white px-4 py-2"
           onClick={() => window.print()}>طباعة / حفظ PDF</button>}
+        {isAdmin && record && <button type="button" disabled={saving}
+          className="rounded-lg border border-red-300 bg-white px-4 py-2 text-red-700 disabled:opacity-60"
+          onClick={() => void deleteAssessment()}>{saving ? "جارٍ الحذف…" : "حذف التقييم"}</button>}
       </div>}
       {!isAdmin && current && !record && <p>لا يوجد تقييم كفاءة محفوظ لك بعد.</p>}
       {current && (record || (canEdit && !draftCriteria)) && <form className="space-y-5 rounded-xl border bg-white p-4" onSubmit={(event) => {

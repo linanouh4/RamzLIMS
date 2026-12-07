@@ -46,6 +46,8 @@ const kinds: Record<string, [string, string]> = {
   branch_request_accountant_approved: ["وافق المحاسب على طلب الفرع", "Accountant approved the branch request"],
   branch_request_updated: ["تغيّرت حالة طلب الفرع", "Branch request status updated"],
   branch_advances: ["طلب عهدة جديد", "New branch advance"],
+  advance_edited: ["طلب عهدة معدّل بانتظار توقيعك", "Edited advance awaiting your signature"],
+  advance_resigned: ["طلب عهدة معدّل بانتظار مراجعتك", "Edited advance awaiting your review"],
   advance_accounted: ["تمت مراجعة طلب العهدة من المحاسب", "Advance reviewed by accounting"],
   advance_approved: ["تم اعتماد طلب العهدة", "Branch advance approved"],
   branch_expenses: ["مصروف جديد", "New branch expense"],

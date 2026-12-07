@@ -68,7 +68,7 @@ function printTask(taskId: number) {
 }
   return (
     <ProtectedRoute>
-      <div className="min-h-screen bg-gray-100 p-6">
+      <div className="min-h-screen bg-gray-100 p-4 sm:p-6">
 
         <div className="max-w-7xl mx-auto">
 
@@ -147,7 +147,7 @@ function printTask(taskId: number) {
                   </div>
 
                   {/* أزرار */}
-                  <div className="flex flex-wrap gap-3 print:hidden">
+                  <div className="ramz-worksheet-actions flex flex-wrap gap-3 print:hidden">
 
                     <button
                       onClick={() =>

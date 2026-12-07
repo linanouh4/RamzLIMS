@@ -503,7 +503,7 @@ export default function FieldDensityPage() {
     <ProtectedRoute>
       <div className="min-h-screen bg-gray-100 p-4 md:p-6">
 
-        <div className="flex flex-wrap gap-3 mb-4 print:hidden">
+        <div className="ramz-worksheet-actions flex flex-wrap gap-3 mb-4 print:hidden">
           <BackButton onClick={() => router.back()} />
 
           <button
@@ -549,7 +549,7 @@ export default function FieldDensityPage() {
 
           </div>
 
-          <div className="grid grid-cols-2 border-l border-r border-black">
+          <div className="ramz-worksheet-fields grid grid-cols-2 border-l border-r border-black">
 
             <Field
               label={ui("Order No#")}
@@ -650,7 +650,7 @@ export default function FieldDensityPage() {
               {ui("E - Modified Proctor Test: ASTM D-1557")}
             </div>
 
-            <div className="grid grid-cols-2">
+            <div className="ramz-worksheet-fields grid grid-cols-2">
 
               <Field
                 label={ui("Reference Report No.")}
@@ -760,7 +760,7 @@ function DensityTable({
 }: any) {
   const ui = useUiText();
   return (
-    <div className="overflow-x-auto mt-5">
+    <div className="overflow-x-auto mt-5" role="region" aria-label={ui("نتائج الفحص")} tabIndex={0}>
 
       <table className="w-full border-collapse border border-black text-[10px]">
 

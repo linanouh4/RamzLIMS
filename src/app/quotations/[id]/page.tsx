@@ -238,7 +238,9 @@ function Details() {
   }
 
   const draft = quote.status === "Draft";
-  if (action === "edit" && draft) return <DraftForm key={id} quote={quote} />;
+  const adminCanEdit = Number(actor?.id) === 1 && actorRole === "admin";
+  const canEdit = draft || (adminCanEdit && quote.status === "Approved");
+  if (action === "edit" && canEdit) return <DraftForm key={id} quote={quote} />;
   const total = quote.quotation_items.reduce(
     (sum, item) => sum + Math.round(Number(item.line_total) * 100), 0
   ) / 100;
@@ -249,7 +251,7 @@ function Details() {
       <nav className="mb-5 flex flex-wrap gap-5 text-blue-800 print:hidden">
         <BackButton href="/quotations" />
         <button type="button" onClick={() => void printQuotation()}>{ui("طباعة")}</button>
-        {draft && <Link href={"/quotations/" + id + "?action=edit"}>{ui("تعديل")}</Link>}
+        {canEdit && <Link href={"/quotations/" + id + "?action=edit"}>{ui("تعديل")}</Link>}
         
       </nav>
 

@@ -5,7 +5,7 @@ export default function ReportHeader() {
   return (
     <div className="border-2 border-black w-full mb-6">
 
-      <div className="grid grid-cols-3">
+      <div className="ramz-report-header grid grid-cols-3">
 
         {/* Left */}
         <div className="border-r border-black">
@@ -44,7 +44,7 @@ export default function ReportHeader() {
         </div>
 
         {/* Center */}
-        <div className="flex flex-col items-center justify-center p-3 border-r border-black">
+        <div className="ramz-report-brand flex flex-col items-center justify-center border-r border-black p-3">
 
           <img
             src="/RAMZ ALEMARAT.png"

@@ -1196,7 +1196,7 @@ export default function ConcreteTestPage() {
             CONTROL BUTTONS
         ================================================= */}
 
-        <div className="flex flex-wrap gap-3 mb-4 print:hidden">
+        <div className="ramz-worksheet-actions flex flex-wrap gap-3 mb-4 print:hidden">
           <BackButton onClick={() =>
               router.back()
             } />
@@ -1268,7 +1268,7 @@ export default function ConcreteTestPage() {
           ================================================= */}
 
           <div className="border-l border-r border-b border-black">
-            <div className="grid grid-cols-2">
+            <div className="ramz-worksheet-fields grid grid-cols-2">
               <Field
                 label="Sampling Date / تاريخ أخذ العينة"
                 value={
@@ -1463,7 +1463,7 @@ export default function ConcreteTestPage() {
               RESULTS TABLE
           ================================================= */}
 
-          <div className="results-wrapper overflow-x-auto mt-5">
+          <div className="results-wrapper overflow-x-auto mt-5" role="region" aria-label={ui("نتائج الفحص")} tabIndex={0}>
             <table className="w-full border-collapse border border-black text-[10px]">
               <thead>
                 <tr className="bg-gray-200">

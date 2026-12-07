@@ -717,7 +717,7 @@ export default function ProjectsPage() {
 
         {/* PROJECTS TABLE */}
 
-        <div className="bg-white rounded-xl shadow overflow-hidden">
+        <div className="ramz-table-scroll bg-white rounded-xl shadow overflow-hidden" role="region" aria-label={ui("Projects")} tabIndex={0}>
 
           {loading ? (
 

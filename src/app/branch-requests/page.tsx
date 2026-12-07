@@ -60,7 +60,8 @@ function Requests() {
   const role = actor?.role.trim().toLowerCase();
   const labManager = role === "lab_manager" || (role === "admin" && Number(actor?.id) === 1);
   const accountant = role === "accountant";
-  const canReview = labManager || accountant;
+  const admin = role === "admin";
+  const canReview = admin || labManager || accountant;
   const canSubmit = role === "branch_manager" && Boolean(actor?.branch_id);
   const [rows, setRows] = useState<BranchRequest[]>([]);
   const [branches, setBranches] = useState<Record<number, string>>({});
@@ -75,6 +76,7 @@ function Requests() {
   const [loadError, setLoadError] = useState(false);
   const [message, setMessage] = useState("");
   const [decision, setDecision] = useState<{ id: number; status: Status; note: string } | null>(null);
+  const [edit, setEdit] = useState<BranchRequest | null>(null);
   const queryVersion = useRef(0);
   const submitting = useRef(false);
 
@@ -167,7 +169,9 @@ function Requests() {
     setBusy(true);
     setMessage("");
     try {
-      const { data, error } = await supabase.rpc("approve_branch_request", { p_id: row.id });
+      const { data, error } = await supabase.rpc("approve_branch_request", {
+        p_id: row.id, p_seen_updated_at: row.updated_at,
+      });
       if (error) throw error;
       setDecision(null);
       setMessage(data === "approved" ? "تم اعتماد الطلب بعد تسجيل الموافقتين."
@@ -175,6 +179,30 @@ function Requests() {
       await load(filter);
     } catch (error) {
       setMessage(error && typeof error === "object" && "message" in error ? String(error.message) : "تعذّرت الموافقة.");
+    } finally {
+      setBusy(false);
+      submitting.current = false;
+    }
+  }
+
+  async function manageRequest(row: BranchRequest, remove: boolean) {
+    if (!admin || submitting.current) return;
+    if (remove && !window.confirm(`هل تريد حذف طلب الفرع رقم ${row.id} نهائيًا؟`)) return;
+    submitting.current = true;
+    setBusy(true);
+    setMessage("");
+    try {
+      const { error } = await supabase.rpc("manage_branch_request_as_admin", {
+        p_id: row.id, p_updated_at: row.updated_at, p_category: row.category,
+        p_title: row.title, p_description: row.description, p_urgent: row.urgent, p_delete: remove,
+      });
+      if (error) throw error;
+      setEdit(null);
+      setDecision(null);
+      setMessage(remove ? "تم حذف الطلب." : "تم تعديل الطلب.");
+      await load(filter);
+    } catch (error) {
+      setMessage(error && typeof error === "object" && "message" in error ? String(error.message) : "تعذّر تغيير الطلب.");
     } finally {
       setBusy(false);
       submitting.current = false;
@@ -208,6 +236,7 @@ function Requests() {
     {canReview && <label className="block max-w-xs">عرض حسب الفرع
       <select className={field} disabled={busy} value={filter} onChange={event => {
         setRows([]);
+        setEdit(null);
         setDecision(null);
         setFilter(event.target.value);
       }}>
@@ -243,13 +272,48 @@ function Requests() {
               : row.status === "rejected" ? "لم تُسجّل موافقة" : "بانتظار الموافقة"}</dd>
           </div>)}
         </dl>}
-      {(row.status === "pending" || row.status === "review") &&
+      {edit?.id !== row.id && (row.status === "pending" || row.status === "review") &&
         ((accountant && !row.accountant_approved_at) || (labManager && row.accountant_approved_at)) &&
         <button type="button" disabled={busy} className={button} onClick={() => void approve(row)}>
           {accountant ? "موافقة المحاسب" : "اعتماد مدير المختبر"}
         </button>}
       {row.decision_note && <p className="whitespace-pre-wrap break-words"><strong>ملاحظة الإدارة</strong> · {row.decision_note}</p>}
-      {labManager && nextStatus[row.status].length > 0 && (decision?.id === row.id
+      {admin && (edit?.id === row.id ? (
+        <form onSubmit={event => { event.preventDefault(); void manageRequest(edit, false); }}>
+          <fieldset disabled={busy} className="space-y-3 rounded-lg border p-3">
+            <legend className="font-semibold">تعديل طلب الفرع</legend>
+            {(row.accountant_approved_at || row.lab_approved_at || ["approved", "completed", "rejected"].includes(row.status)) &&
+              <p className="text-sm text-amber-800">تغيير تفاصيل الطلب يعيده إلى المحاسب لإعادة الموافقة والاعتماد.</p>}
+            <label className="block">نوع الطلب
+              <select className={field} value={edit.category} onChange={event =>
+                setEdit({ ...edit, category: event.target.value as BranchRequest["category"] })}>
+                {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <label className="block">عنوان الطلب
+              <input required maxLength={160} className={field} value={edit.title}
+                onChange={event => setEdit({ ...edit, title: event.target.value })} />
+            </label>
+            <label className="block">تفاصيل الطلب
+              <textarea required maxLength={4000} className={field} value={edit.description}
+                onChange={event => setEdit({ ...edit, description: event.target.value })} />
+            </label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={edit.urgent}
+              onChange={event => setEdit({ ...edit, urgent: event.target.checked })} /> طلب عاجل</label>
+            <button type="submit" className={button}>حفظ التعديل</button>
+            <button type="button" className="ms-3 underline" onClick={() => setEdit(null)}>إلغاء</button>
+          </fieldset>
+        </form>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={busy} className="rounded border px-3 py-2"
+            onClick={() => { setDecision(null); setEdit(row); }}>تعديل الطلب</button>
+          <button type="button" disabled={busy} className="rounded border border-red-200 px-3 py-2 text-red-700"
+            onClick={() => void manageRequest(row, true)}>حذف الطلب</button>
+        </div>
+      ))}
+
+      {labManager && edit?.id !== row.id && nextStatus[row.status].length > 0 && (decision?.id === row.id
         ? <form onSubmit={event => void update(event, row)}>
           <fieldset className="space-y-2" disabled={busy}>
             <label className="block">الحالة الجديدة

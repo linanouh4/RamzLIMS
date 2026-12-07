@@ -53,7 +53,7 @@ export default function TechnicianTasksPage() {
 
   return (
     <ProtectedRoute>
-      <div className="p-6">
+      <div className="p-4 sm:p-6">
 <BackButton onClick={() => router.back()} />
         <h1 className="text-3xl font-bold mb-6">
           {ui("🛠️ مهامي")}
@@ -73,10 +73,10 @@ export default function TechnicianTasksPage() {
             {tasks.map((task) => (
               <div
                 key={task.id}
-                className="bg-white border rounded-xl p-5 shadow"
+                className="ramz-task-card bg-white border rounded-xl p-4 shadow sm:p-5"
               >
 
-                <div className="flex justify-between items-start gap-4">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
 
                   <div>
 
@@ -88,7 +88,7 @@ export default function TechnicianTasksPage() {
                       {task.task_description || ui("لا يوجد وصف للمهمة")}
                     </p>
 
-                    <div className="flex gap-4 mt-3 text-sm">
+                    <div className="mt-3 flex flex-wrap gap-3 text-sm">
 
                       <span>
                         {ui("🆔 المهمة:")} {task.branch_task_number ?? "—"}
@@ -117,7 +117,7 @@ export default function TechnicianTasksPage() {
       router.push(`/technician/tests/${task.id}`);
     }
   }}
-  className="bg-blue-700 hover:bg-blue-800 text-white px-5 py-2 rounded-lg whitespace-nowrap"
+  className="bg-blue-700 hover:bg-blue-800 text-white px-5 py-2 rounded-lg"
 >
   {task.test_type === "soil-drilling" ? "فتح مهمة الجسات / Open drilling task" : ui("فتح الفحص")}
 </button>

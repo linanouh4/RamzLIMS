@@ -15,9 +15,9 @@ function ManageDuties() {
   const initialId = useSearchParams().get("employee") ?? "";
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [selected, setSelected] = useState(initialId);
-  const [entry, setEntry] = useState<{ id: string; text: string }>();
+  const [entry, setEntry] = useState<{ id: string; text: string; saved: boolean }>();
   const [saving, setSaving] = useState(false);
-  const [status, setStatus] = useState<"error" | "saved">();
+  const [status, setStatus] = useState<"error" | "saved" | "deleted">();
 
   useEffect(() => {
     let active = true;
@@ -40,7 +40,7 @@ function ManageDuties() {
         .select("duties").eq("employee_id", selected).maybeSingle();
       if (active) {
         if (error) setStatus("error");
-        else setEntry({ id: selected, text: data?.duties ?? "" });
+        else setEntry({ id: selected, text: data?.duties ?? "", saved: Boolean(data) });
       }
     })();
     return () => { active = false; };
@@ -55,7 +55,25 @@ function ManageDuties() {
     try {
       const { error } = await supabase.from("employee_duties")
         .upsert({ employee_id: current.id, duties: current.text.trim() });
+      if (!error) setEntry({ ...current, saved: true });
       setStatus(error ? "error" : "saved");
+    } catch {
+      setStatus("error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove() {
+    if (!current?.saved || saving || !window.confirm(ar ? "هل تريد حذف المهام المسجّلة لهذا الموظف؟" : "Delete this employee's saved duties?")) return;
+    setSaving(true);
+    setStatus(undefined);
+    try {
+      const { error } = await supabase.from("employee_duties").delete()
+        .eq("employee_id", current.id).select("employee_id").single();
+      if (error) throw error;
+      setEntry({ id: current.id, text: "", saved: false });
+      setStatus("deleted");
     } catch {
       setStatus("error");
     } finally {
@@ -86,15 +104,20 @@ function ManageDuties() {
             {ar ? "المهام الوظيفية" : "Job duties"}
             <textarea rows={9} maxLength={6000} dir="auto" className="rounded-lg border p-3"
               disabled={saving} value={current.text} onChange={(event) => {
-                setEntry({ id: current.id, text: event.target.value });
+                setEntry({ ...current, text: event.target.value });
                 setStatus(undefined);
               }} />
           </label>
           <button disabled={saving} className="justify-self-start rounded-lg bg-blue-700 px-4 py-2 text-white disabled:opacity-60">
             {ar ? "حفظ المهام" : "Save duties"}
           </button>
+          {current.saved && <button type="button" disabled={saving} onClick={() => void remove()}
+            className="justify-self-start rounded-lg border border-red-200 px-4 py-2 text-red-700 disabled:opacity-60">
+            {ar ? "حذف المهام الوظيفية" : "Delete saved duties"}
+          </button>}
         </>}
         {status === "error" && <p role="alert">{ar ? "تعذّر تحميل البيانات أو حفظها. يرجى تحديث الصفحة والمحاولة مرة أخرى." : "Could not load or save the data. Refresh and try again."}</p>}
+        {status === "deleted" && <p role="status">{ar ? "تم حذف المهام الوظيفية." : "Job duties deleted."}</p>}
         {status === "saved" && <p role="status">{ar ? "تم حفظ المهام الوظيفية." : "Job duties saved."}</p>}
       </form>
     </main>

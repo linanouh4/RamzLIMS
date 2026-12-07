@@ -535,7 +535,7 @@ export default function Dashboard() {
                         );
                       }
                     }}
-                    className="border border-gray-300 rounded-lg px-4 py-3 min-w-[220px] bg-white font-semibold"
+                    className="border border-gray-300 rounded-lg px-4 py-3 w-full min-w-0 bg-white font-semibold sm:w-auto sm:min-w-[220px]"
                   >
 
                     {isAdmin && <option value="all">

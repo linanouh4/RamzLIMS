@@ -1,7 +1,7 @@
 "use client";
 
 import { useUiText } from "@/lib/uiText";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { clearSavedUser, getSavedUser, saveUser } from "@/lib/auth";
@@ -106,19 +106,41 @@ const groups = [
   ] },
   { title: t("المالية", "Finance"), links: [
     ["/finance", "▥", t("الملخّص المالي", "Financial summary"), leadAdmin || permitted("branch_manager", "accountant", "lab_manager")],
-    ["/branch-advances", "↔", t("طلبات صرف العهدة", "Branch advance requests"), leadAdmin || permitted("branch_manager", "accountant", "lab_manager")],
+    ["/branch-advances", "↔", t("طلبات صرف العهدة", "Branch advance requests"), permitted("admin", "branch_manager", "accountant", "lab_manager")],
     ["/quotations", "▧", t("عروض الأسعار", "Quotations"), leadAdmin || permitted("branch_manager", "accountant", "technical_manager", "quality_manager")],
   ] },
   { title: t("الإدارة", "Administration"), links: [
-    ["/branch-requests", "▤", t("طلبات الفروع", "Branch requests"), leadAdmin || permitted("branch_manager", "accountant", "lab_manager")],
+    ["/branch-requests", "▤", t("طلبات الفروع", "Branch requests"), permitted("admin", "branch_manager", "accountant", "lab_manager")],
     ["/employees", "◎", t("المستخدمون والموظفون", "Users and employees"), permitted("admin")],
     ["/job-offers", "+", t("العروض الوظيفية", "Job offers"), permitted("admin")],
   ] },
 ].map(group => ({ ...group, links: group.links.filter(link => link[3]) })).filter(group => group.links.length);
 
 const [menuOpen, setMenuOpen] = useState(false);
+const menuId = useId();
+const sidebarRef = useRef<HTMLElement>(null);
+const menuButtonRef = useRef<HTMLButtonElement>(null);
+useEffect(() => {
+  if (!menuOpen) return;
+  function closeOnOutsidePress(event: PointerEvent) {
+    if (event.target instanceof Node && !sidebarRef.current?.contains(event.target)) setMenuOpen(false);
+  }
+  function closeOnEscape(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      setMenuOpen(false);
+      menuButtonRef.current?.focus();
+    }
+  }
+  document.addEventListener("pointerdown", closeOnOutsidePress);
+  document.addEventListener("keydown", closeOnEscape);
+  return () => {
+    document.removeEventListener("pointerdown", closeOnOutsidePress);
+    document.removeEventListener("keydown", closeOnEscape);
+  };
+}, [menuOpen]);
+
 return (
-  <aside className="ramz-sidebar" dir={ar ? "rtl" : "ltr"}>
+  <aside ref={sidebarRef} className="ramz-sidebar" dir={ar ? "rtl" : "ltr"}>
     <div className="ramz-brand">
       <img
         src="/ramz-company-logo.png"
@@ -127,10 +149,10 @@ return (
         height={1307}
         className="ramz-company-logo"
       />
-      <button type="button" className="ramz-menu-toggle" aria-expanded={menuOpen}
-        onClick={() => setMenuOpen(!menuOpen)}>{t("القائمة", "Menu")}</button>
+      <button type="button" className="ramz-menu-toggle" ref={menuButtonRef}
+        aria-expanded={menuOpen} aria-controls={menuId} onClick={() => setMenuOpen(open => !open)}>{t("القائمة", "Menu")}</button>
     </div>
-    <div className={`ramz-sidebar-content ${menuOpen ? "is-open" : ""}`}>
+    <div id={menuId} className={`ramz-sidebar-content ${menuOpen ? "is-open" : ""}`}>
       {user && <div className="ramz-profile">
         <strong>{user.full_name || ui("User")}</strong>
         {roles.length > 1 ? <label>

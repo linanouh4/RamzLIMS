@@ -8,5 +8,5 @@ export async function publicReportIssue(code:string,pdf=false) {
   });
   const {data,error}=await db.rpc("report_issue_verify",{p_token:code,p_pdf:pdf});
   if(error)throw new Error("Verification temporarily unavailable");
-  return data as {report_no:string;revision:number;issued_at:string;current:boolean;latest:string;pdf:string|null}|null;
+  return data as {report_no:string;revision:number;issued_at:string;current:boolean; withdrawn?:boolean;latest:string|null;pdf:string|null}|null;
 }

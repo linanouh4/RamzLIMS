@@ -375,7 +375,7 @@ export default function ClientsPage() {
 
   return (
     <ProtectedRoute>
-      <main dir={language === "ar" ? "rtl" : "ltr"} className="min-h-screen bg-gray-100 p-8">
+      <main dir={language === "ar" ? "rtl" : "ltr"} className="min-h-screen bg-gray-100 p-4 sm:p-8">
 
         {/* HEADER */}
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between mb-8">
@@ -494,7 +494,7 @@ export default function ClientsPage() {
         </div>
 
         {/* TABLE */}
-        <div className="overflow-hidden rounded-xl bg-white shadow">
+        <div className="ramz-table-scroll overflow-hidden rounded-xl bg-white shadow" role="region" aria-label={tr("جدول العملاء", "Clients table")} tabIndex={0}>
 
           {loading ? (
             <div className="p-10 text-center text-gray-500">

@@ -46,6 +46,7 @@ type ContractClient = {
 
 type Contract = {
   id: number;
+  record_revision: number;
   contract_number: string | null;
   contract_name: string | null;
   client_id: number | null;
@@ -218,6 +219,7 @@ export default function ContractsPage() {
       .from("contracts")
       .select(`
         id,
+        record_revision,
         contract_number,
         contract_name,
         client_id,
@@ -515,8 +517,8 @@ export default function ContractsPage() {
   function openEditModal(contract: Contract) {
     const signing = signings[contract.id];
 
-    if (signing?.status === "Finalized") {
-      setError(ui("لا يمكن تعديل عقد تم إنهاؤه واعتماده نهائيًا."));
+    if (!isAdmin && (signing?.customer_signed_at || signing?.status === "Finalized" || contract.status === "Finalized")) {
+      setError(ui("تعديل العقد الموقّع متاح للأدمن ويتطلب إعادة التوقيع."));
       return;
     }
 
@@ -614,7 +616,18 @@ export default function ContractsPage() {
         description: form.description.trim() || null,
       };
 
-      if (editingContract) {
+      if (editingContract && isAdmin) {
+        const signing = signings[editingContract.id];
+        const { data, error } = await supabase.rpc("admin_manage_contract", {
+          p_id: editingContract.id, p_revision: editingContract.record_revision,
+          p_signing_id: signing?.id ?? null, p_signing_status: signing?.status ?? null,
+          p_delete: false, p_details: payload,
+        });
+        if (error) throw error;
+        setSuccess(data === "needs_signing"
+          ? ui("تم تعديل العقد. جهّزي رابط توقيع جديد للعميل.")
+          : ui("تم تحديث العقد بنجاح."));
+      } else if (editingContract) {
         const { error: updateError } = await supabase
           .from("contracts")
           .update(payload)
@@ -661,13 +674,10 @@ export default function ContractsPage() {
 
     const signing = signings[contract.id];
 
-    if (signing?.status === "Finalized") {
-      setError(ui("لا يمكن حذف عقد تم إنهاؤه نهائيًا."));
-      return;
-    }
-
+    if (saving) return;
     const confirmed = window.confirm(
-      ui("هل تريد حذف العقد") + " " + (contract.contract_number || "") + ui("؟")
+      ui("هل تريد حذف العقد") + " " + (contract.contract_number || "") + ui("؟") +
+      (signing ? "\n" + ui("سيُلغى رابط التوقيع ورمز التحقق المرتبطان بهذا العقد.") : "")
     );
 
     if (!confirmed) {
@@ -678,10 +688,11 @@ export default function ContractsPage() {
       setError("");
       setSuccess("");
 
-      const { error: deleteError } = await supabase
-        .from("contracts")
-        .delete()
-        .eq("id", contract.id);
+      setSaving(true);
+      const { error: deleteError } = await supabase.rpc("admin_manage_contract", {
+        p_id: contract.id, p_revision: contract.record_revision,
+        p_signing_id: signing?.id ?? null, p_signing_status: signing?.status ?? null, p_delete: true,
+      });
 
       if (deleteError) {
         throw deleteError;
@@ -695,6 +706,8 @@ export default function ContractsPage() {
     } catch (err: any) {
       console.error(err);
       setError(err?.message || ui("حدث خطأ أثناء حذف العقد."));
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -1646,7 +1659,7 @@ ${contractPrintFooter}
                                 <button
                                   type="button"
                                   onClick={() => openEditModal(contract)}
-                                  disabled={signing?.status === "Finalized"}
+                                  disabled={saving || (!isAdmin && Boolean(signing?.customer_signed_at || signing?.status === "Finalized" || contract.status === "Finalized"))}
                                   className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-700 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   {ui("✏️ تعديل")}
@@ -1657,7 +1670,7 @@ ${contractPrintFooter}
                                 <button
                                   type="button"
                                   onClick={() => deleteContract(contract)}
-                                  disabled={signing?.status === "Finalized"}
+                                  disabled={saving}
                                   className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   {ui("🗑️ حذف")}
@@ -1679,6 +1692,10 @@ ${contractPrintFooter}
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
             <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
               <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-200 bg-white px-5 py-4">
+                {editingContract && isAdmin && (signings[editingContract.id] || editingContract.status === "Finalized") &&
+                  <p className="col-span-full rounded bg-amber-50 p-3 text-sm text-amber-900">
+                    {ui("حفظ أي تغيير يُلغي رابط التوقيع ورمز التحقق السابقين. بعد الحفظ أرسلي رابط توقيع جديد للعميل.")}
+                  </p>}
                 <div>
                   <h2 className="text-xl font-bold text-gray-900">
                     {editingContract ? ui("تعديل العقد") : ui("إنشاء عقد جديد")}
@@ -1859,6 +1876,8 @@ ${contractPrintFooter}
                     }
                     className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                   >
+                    {isAdmin && editingContract?.status === "Finalized" &&
+                      <option value="Finalized">{ui("معتمد نهائيًا")}</option>}
                     <option value="Active">{ui("نشط")}</option>
                     <option value="Expired">{ui("منتهي")}</option>
                     <option value="Suspended">{ui("موقوف")}</option>

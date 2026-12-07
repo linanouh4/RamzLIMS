@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { supabase } from "@/lib/supabase";
+import { deleteAssignedTask } from "@/lib/deleteAssignedTask";
 import { getQualityBranchView } from "@/lib/qualityBranchView";
 import { getSavedUser } from "@/lib/auth";
 
@@ -206,6 +207,7 @@ useState<User | null>(null);
 const [tasks, setTasks] = useState<Task[]>([]);
 const [reviewProjects, setReviewProjects] = useState<Set<number>>(new Set());
 const [reviewingId, setReviewingId] = useState<number | null>(null);
+const [deletingTask, setDeletingTask] = useState(false);
 
 useEffect(() => {
 let active = true;
@@ -912,70 +914,17 @@ setReviewingId(null);
 DELETE TASK
 ======================================================= */
 
-async function deleteTask(
-taskId: number
-) {
-if (
-normalizedRole(
-currentUser as User
-) !== "admin"
-) {
-alert(
-ui("ليس لديك صلاحية حذف المهام")
-);
-
-  return;
-}
-
-const confirmed =
-  window.confirm(
-    ui("هل أنت متأكد من حذف هذه المهمة نهائيًا؟")
-  );
-
-if (!confirmed) {
-  return;
-}
-
-const { data: deleted, error } = await supabase
-  .from("tasks")
-  .delete()
-  .eq("id", taskId)
-  .select("id")
-  .maybeSingle();
-
-if (error || !deleted) {
-  if (error) console.warn("DELETE TASK", error.code, error.message);
-
-  const reason = error?.code === "23503"
-    ? ui("المهمة مرتبطة ببيانات أخرى، لذلك تعذّر حذفها.")
-    : error?.message || ui("لم يتم حذف المهمة. يرجى تحديث القائمة والتحقق من الصلاحية.");
-
-  alert(ui("حدث خطأ أثناء حذف المهمة:\n") + reason);
-  return;
-}
-
-setTasks(
-  (prev) =>
-    prev.filter(
-      (task) =>
-        task.id !==
-        taskId
-    )
-);
-
-setImages(
-  (prev) =>
-    prev.filter(
-      (image) =>
-        image.task_id !==
-        taskId
-    )
-);
-
-alert(
-  ui("تم حذف المهمة بنجاح 🗑️")
-);
-
+async function deleteTask(taskId: number, taskName: string) {
+  if (!currentUser || normalizedRole(currentUser) !== "admin" || deletingTask) return;
+  setDeletingTask(true);
+  try {
+    if (await deleteAssignedTask(taskId, taskName, ui)) {
+      setTasks((previous) => previous.filter((task) => task.id !== taskId));
+      setImages((previous) => previous.filter((image) => image.task_id !== taskId));
+    }
+  } finally {
+    setDeletingTask(false);
+  }
 }
 
 /* =======================================================
@@ -1215,12 +1164,10 @@ return (
                       "admin" && (
 
                     <button
-                      onClick={() =>
-                        deleteTask(
-                          task.id
-                        )
-                      }
-                      className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg print:hidden"
+                      type="button"
+                      disabled={deletingTask}
+                      onClick={() => void deleteTask(task.id, task.task_name)}
+                      className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg print:hidden disabled:opacity-60"
                     >
                       {ui("🗑️ حذف المهمة")}
                     </button>

@@ -28,23 +28,24 @@ function QuotationList() {
   const canDelete = Number(actor?.id) === 1 && actor?.role.trim().toLowerCase() === "admin";
   const [deleting, setDeleting] = useState<number | null>(null);
 
-  async function deleteDraft(quote: Quote) {
-    if (!canDelete || quote.status !== "Draft" || deleting !== null) return;
+  async function deleteQuote(quote: Quote) {
+    if (!canDelete || deleting !== null) return;
     const confirmed = window.confirm(
-      "حذف المسودة نهائيًا؟\nرقم العرض: " + quote.quote_no + "\nالعميل: " + quote.customer_name
+      "حذف عرض السعر وبنوده نهائيًا؟\nرقم العرض: " + quote.quote_no + "\nالعميل: " + quote.customer_name
     );
     if (!confirmed) return;
 
     setDeleting(quote.id);
     try {
-      const { error } = await supabase.rpc("delete_quotation_draft", {
+      const { error } = await supabase.rpc("admin_delete_quotation", {
         p_quotation_id: quote.id,
         p_expected_version: quote.draft_version,
+        p_expected_status: quote.status,
       });
       if (error) throw new Error(error.message);
       setQuotes(current => current.filter(row => row.id !== quote.id));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : ui("تعذر حذف المسودة."));
+      setError(cause instanceof Error ? cause.message : ui("تعذر حذف عرض السعر."));
     } finally {
       setDeleting(null);
     }
@@ -158,12 +159,12 @@ function QuotationList() {
                       <div className="flex flex-wrap gap-3 text-blue-800">
                         <Link href={"/quotations/" + quote.id}>{ui("عرض")}</Link>
                         <Link href={"/quotations/" + quote.id + "?action=print"}>{ui("طباعة")}</Link>
-                        {quote.status === "Draft" && actor?.role !== "quality_manager" && (
+                        {(canDelete || (quote.status === "Draft" && actor?.role !== "quality_manager")) && (
                           <Link href={"/quotations/" + quote.id + "?action=edit"}>{ui("تعديل")}</Link>
                         )}
-                        {quote.status === "Draft" && canDelete && (
+                        {canDelete && (
                           <button type="button" disabled={deleting !== null}
-                            className="text-red-700" onClick={() => deleteDraft(quote)}>
+                            className="text-red-700" onClick={() => deleteQuote(quote)}>
                             {ui("حذف")}
                           </button>
                         )}

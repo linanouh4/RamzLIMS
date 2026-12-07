@@ -285,17 +285,17 @@ return (
 
       <Sidebar user={user} />
 
-      <section className="flex-1 p-6">
+      <section className="min-w-0 flex-1 p-4 sm:p-6">
 
       <BackButton onClick={() => router.back()} />
 
-      <h1 className="text-3xl font-bold">
+      <h1 className="text-2xl font-bold sm:text-3xl">
         {ui("👷 Technician Dashboard")}
       </h1>
 
     <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
 
-      <div className="bg-white rounded-xl shadow p-5 md:col-span-3">
+      <div className="min-w-0 rounded-xl bg-white p-3 shadow sm:p-5 md:col-span-3">
 
         {tasks.length === 0 ? (
 
@@ -311,7 +311,7 @@ return (
 
               <div
                 key={task.id}
-                className={`bg-white rounded-xl shadow p-5 ${
+                className={`ramz-task-card bg-white rounded-xl shadow p-4 sm:p-5 ${
                   printingTask !== null &&
                   printingTask !== task.id
                     ? "hidden print:hidden"
@@ -362,13 +362,13 @@ return (
 
                   <div className="space-y-3 mt-4">
 
-                    <label className="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg cursor-pointer block text-center">
+                    <label className="ramz-upload-button bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg cursor-pointer block text-center">
                       {ui("📷 رفع صورة")}
 
                       <input
                         type="file"
                         accept="image/*"
-                        className="hidden"
+                        className="sr-only"
                         disabled={uploading}
                         onChange={(e) =>
                           uploadImage(e, task.id)

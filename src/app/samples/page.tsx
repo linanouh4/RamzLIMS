@@ -422,7 +422,7 @@ export default function SamplesPage() {
 
         </div>
 
-        <div className="bg-white rounded-xl shadow overflow-hidden">
+        <div className="ramz-table-scroll bg-white rounded-xl shadow overflow-hidden" role="region" aria-label={ui("Samples")} tabIndex={0}>
 
           {loading ? (
             <div className="p-6 text-center">

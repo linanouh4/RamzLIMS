@@ -414,3 +414,119 @@ body {
     border-top-color: #5078a5;
   }
 }
+
+@media screen and (max-width: 1023px) {
+  .ramz-sidebar {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 30;
+    padding: .5rem 1rem;
+  }
+
+  .ramz-brand .ramz-company-logo {
+    width: 3.25rem;
+  }
+
+  .ramz-menu-toggle,
+  .ramz-sidebar .ramz-nav-group a,
+  .ramz-sidebar-footer button {
+    min-block-size: 44px;
+  }
+
+  .ramz-menu-toggle {
+    min-inline-size: 44px;
+    padding-inline: .85rem;
+  }
+
+  .ramz-sidebar-content.is-open {
+    position: absolute;
+    inset: 100% 0 auto;
+    max-block-size: calc(100dvh - 4.5rem);
+    margin: 0;
+    padding: .75rem 1rem max(.75rem, env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: inherit;
+    box-shadow: 0 8px 16px #20344d33;
+  }
+}
+
+@media screen and (max-width: 639px) {
+  body {
+    overflow-wrap: anywhere;
+  }
+
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], .sr-only),
+  select,
+  textarea {
+    max-inline-size: 100%;
+    min-block-size: 44px;
+    font-size: max(16px, 1rem);
+  }
+
+  fieldset {
+    min-inline-size: 0;
+  }
+
+  .ramz-table-scroll {
+    overflow-x: auto;
+  }
+
+  .ramz-table-scroll table {
+    min-inline-size: 40rem;
+  }
+
+  .ramz-table-scroll:focus-visible,
+  [role="region"][tabindex="0"]:focus-visible,
+  .ramz-upload-button:focus-within {
+    outline: 2px solid var(--ramz-blue);
+    outline-offset: 2px;
+  }
+
+  .ramz-task-card :is(button, a, .ramz-upload-button),
+  .ramz-worksheet-actions :is(button, a) {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+
+  .ramz-task-card :is(button, a, .ramz-upload-button) {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    inline-size: 100%;
+    white-space: normal;
+  }
+
+  .ramz-worksheet-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The forms in fixed overlays need room to scroll on short touch screens. */
+@media screen and (max-width: 767px), screen and (max-height: 700px) {
+  .fixed.inset-0.z-50:is(.bg-black\/40, .bg-black\/50) {
+    padding: .75rem;
+    padding-block-end: max(.75rem, env(safe-area-inset-bottom));
+  }
+
+  .fixed.inset-0.z-50:is(.bg-black\/40, .bg-black\/50) > :is(div, form) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    max-block-size: min(100%, calc(100dvh - 1.5rem));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media screen and (max-width: 479px) {
+  .ramz-report-header {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ramz-report-brand {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    border-inline: 0;
+    border-block-end: 1px solid;
+  }
+}

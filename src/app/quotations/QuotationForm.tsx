@@ -90,7 +90,9 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
   const router = useRouter();
   const user = getSavedUser();
   const role = user?.role?.trim().toLowerCase();
-  const canCreate = role === "branch_manager" || role === "accountant" || role === "technical_manager" ||
+  const approved = quote?.status === "Approved";
+  const admin = role === "admin" && Number(user?.id) === 1;
+  const canCreate = approved ? admin : role === "branch_manager" || role === "accountant" || role === "technical_manager" ||
     (role === "admin" && Number(user?.id) === 1);
 
   const [lines, setLines] = useState<Line[]>(() => quote
@@ -167,7 +169,9 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
     setSaving(true);
     setError("");
     try {
-      const { data, error: saveError } = await supabase.rpc(quote ? "update_quotation_draft" : "create_quotation_draft", {
+      const saveFunction = approved ? "admin_edit_approved_quotation"
+        : quote ? "update_quotation_draft" : "create_quotation_draft";
+      const { data, error: saveError } = await supabase.rpc(saveFunction, {
         p_header: { ...header, client_id: quote?.client_id ?? numberingClient?.id ?? null, project_id: quote?.project_id ?? null },
         p_items: items,
         ...(quote ? { p_quotation_id: quote.id, p_expected_version: quote.draft_version } : {}),
@@ -198,6 +202,9 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
         </header>
 
         <div className="mb-4 bg-white"><QuotationHeader /></div>
+        {approved && <p className="mb-4 rounded-lg bg-amber-50 p-3 text-amber-900">
+          {ui("حفظ التعديل يعيد العرض إلى مسودة ويحتاج إلى اعتماد وختم جديدين.")}
+        </p>}
         <form onSubmit={save}>
           <datalist id="quote-units">{["عينة", "اختبار", "نقطة", "زيارة", "متر", "مجموعة"].map(unit => <option key={unit} value={unit} />)}</datalist>
           <datalist id="quote-notes">{["حسب طلب العميل", "اختبار ميداني", "اختبار معملي"].map(note => <option key={note} value={note} />)}</datalist>
