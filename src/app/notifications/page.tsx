@@ -43,6 +43,7 @@ const kinds: Record<string, [string, string]> = {
   drilling_submitted: ["مسودة جسات جاهزة للمراجعة", "Drilling draft ready for review"],
   drilling_reviewed: ["تمت مراجعة مسودة الجسات", "Drilling draft reviewed"],
   branch_request_created: ["طلب فرع جديد", "New branch request"],
+  branch_request_accountant_approved: ["وافق المحاسب على طلب الفرع", "Accountant approved the branch request"],
   branch_request_updated: ["تغيّرت حالة طلب الفرع", "Branch request status updated"],
   branch_advances: ["طلب عهدة جديد", "New branch advance"],
   advance_accounted: ["تمت مراجعة طلب العهدة من المحاسب", "Advance reviewed by accounting"],

@@ -32,13 +32,17 @@ type BranchRequest = {
   urgent: boolean;
   status: Status;
   decision_note: string | null;
+  accountant_approved_name: string | null;
+  accountant_approved_at: string | null;
+  lab_approved_name: string | null;
+  lab_approved_at: string | null;
   created_at: string;
   updated_at: string;
 };
 
 const nextStatus: Record<Status, Status[]> = {
-  pending: ["review", "approved", "rejected"],
-  review: ["approved", "rejected"],
+  pending: ["review", "rejected"],
+  review: ["rejected"],
   approved: ["completed"],
   rejected: [],
   completed: [],
@@ -53,8 +57,11 @@ const size = 30;
 
 function Requests() {
   const actor = getSavedUser();
-  const admin = actor?.role.trim().toLowerCase() === "admin" && Number(actor.id) === 1;
-  const canSubmit = actor?.role.trim().toLowerCase() === "branch_manager" && Boolean(actor.branch_id);
+  const role = actor?.role.trim().toLowerCase();
+  const labManager = role === "lab_manager" || (role === "admin" && Number(actor?.id) === 1);
+  const accountant = role === "accountant";
+  const canReview = labManager || accountant;
+  const canSubmit = role === "branch_manager" && Boolean(actor?.branch_id);
   const [rows, setRows] = useState<BranchRequest[]>([]);
   const [branches, setBranches] = useState<Record<number, string>>({});
   const [filter, setFilter] = useState("");
@@ -77,7 +84,7 @@ function Requests() {
     setLoadError(false);
     try {
       let query = supabase.from("branch_requests").select(
-        "id,branch_id,requester_name,category,title,description,urgent,status,decision_note,created_at,updated_at"
+        "id,branch_id,requester_name,category,title,description,urgent,status,decision_note,created_at,updated_at,accountant_approved_name,accountant_approved_at,lab_approved_name,lab_approved_at"
       ).order("id", { ascending: false }).limit(size + 1);
       if (branch) query = query.eq("branch_id", Number(branch));
       if (before !== undefined) query = query.lt("id", before);
@@ -134,7 +141,7 @@ function Requests() {
 
   async function update(event: FormEvent<HTMLFormElement>, row: BranchRequest) {
     event.preventDefault();
-    if (!admin || !decision || submitting.current) return;
+    if (!labManager || !decision || submitting.current) return;
     submitting.current = true;
     setBusy(true);
     setMessage("");
@@ -148,6 +155,26 @@ function Requests() {
       await load(filter);
     } catch (error) {
       setMessage(error && typeof error === "object" && "message" in error ? String(error.message) : "تعذّر تحديث الطلب.");
+    } finally {
+      setBusy(false);
+      submitting.current = false;
+    }
+  }
+
+  async function approve(row: BranchRequest) {
+    if (!canReview || submitting.current) return;
+    submitting.current = true;
+    setBusy(true);
+    setMessage("");
+    try {
+      const { data, error } = await supabase.rpc("approve_branch_request", { p_id: row.id });
+      if (error) throw error;
+      setDecision(null);
+      setMessage(data === "approved" ? "تم اعتماد الطلب بعد تسجيل الموافقتين."
+        : "تمت موافقة المحاسب. الطلب بانتظار مدير المختبر.");
+      await load(filter);
+    } catch (error) {
+      setMessage(error && typeof error === "object" && "message" in error ? String(error.message) : "تعذّرت الموافقة.");
     } finally {
       setBusy(false);
       submitting.current = false;
@@ -177,8 +204,8 @@ function Requests() {
         <button className={button} type="submit">{busy ? "جارٍ الحفظ…" : "إرسال الطلب"}</button>
       </fieldset>
     </form>}
-    {!admin && !canSubmit && <p>حساب مدير الفرع غير مربوط بفرع.</p>}
-    {admin && <label className="block max-w-xs">عرض حسب الفرع
+    {!canReview && !canSubmit && <p>حساب مدير الفرع غير مربوط بفرع.</p>}
+    {canReview && <label className="block max-w-xs">عرض حسب الفرع
       <select className={field} disabled={busy} value={filter} onChange={event => {
         setRows([]);
         setDecision(null);
@@ -204,8 +231,25 @@ function Requests() {
         رقم {row.id} · {branches[row.branch_id] ?? `فرع ${row.branch_id}`} · {categories[row.category]} · {row.requester_name} · {dateFormat.format(new Date(row.created_at))}
       </p>
       <p className="whitespace-pre-wrap break-words">{row.description}</p>
+      {(row.status === "approved" || row.status === "completed") && !row.lab_approved_at
+        ? <p className="text-sm text-slate-600">اعتماد سابق</p>
+        : <dl className="grid gap-2 text-sm sm:grid-cols-2">
+          {([
+            ["موافقة المحاسب", row.accountant_approved_name, row.accountant_approved_at],
+            ["موافقة مدير المختبر", row.lab_approved_name, row.lab_approved_at],
+          ] as const).map(([label, name, approvedAt]) => <div key={label} className="rounded-lg border p-3">
+            <dt className="font-semibold">{label}</dt>
+            <dd>{approvedAt ? `${name || "تمت الموافقة"} · ${dateFormat.format(new Date(approvedAt))}`
+              : row.status === "rejected" ? "لم تُسجّل موافقة" : "بانتظار الموافقة"}</dd>
+          </div>)}
+        </dl>}
+      {(row.status === "pending" || row.status === "review") &&
+        ((accountant && !row.accountant_approved_at) || (labManager && row.accountant_approved_at)) &&
+        <button type="button" disabled={busy} className={button} onClick={() => void approve(row)}>
+          {accountant ? "موافقة المحاسب" : "اعتماد مدير المختبر"}
+        </button>}
       {row.decision_note && <p className="whitespace-pre-wrap break-words"><strong>ملاحظة الإدارة</strong> · {row.decision_note}</p>}
-      {admin && nextStatus[row.status].length > 0 && (decision?.id === row.id
+      {labManager && nextStatus[row.status].length > 0 && (decision?.id === row.id
         ? <form onSubmit={event => void update(event, row)}>
           <fieldset className="space-y-2" disabled={busy}>
             <label className="block">الحالة الجديدة
@@ -230,5 +274,5 @@ function Requests() {
 }
 
 export default function Page() {
-  return <ProtectedRoute allowedRoles={["admin", "branch_manager"]}><Requests /></ProtectedRoute>;
+  return <ProtectedRoute allowedRoles={["admin", "branch_manager", "accountant", "lab_manager"]}><Requests /></ProtectedRoute>;
 }
