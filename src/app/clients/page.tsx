@@ -1,6 +1,8 @@
 "use client";
 
 import BackButton from "@/components/BackButton";
+import ExcelDownload from "@/components/ExcelDownload";
+import { excelBranchName, excelRiyadhTime } from "@/lib/excelExport";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -366,6 +368,31 @@ export default function ClientsPage() {
     }
   );
 
+  async function clientSheets() {
+    const branchName = await excelBranchName(language === "ar");
+    return [{
+      name: tr("العملاء", "Clients"),
+      headers: [
+        tr("رقم العميل", "Client number"), tr("الاسم", "Name"), tr("الهاتف", "Phone"),
+        tr("البريد الإلكتروني", "Email"), tr("المدينة", "City"), tr("العنوان", "Address"),
+        tr("الشخص المسؤول", "Contact person"), tr("نوع الشركة", "Company type"),
+        tr("الهوية الوطنية", "National ID"), tr("السجل التجاري", "Commercial registration"),
+        tr("الفرع", "Branch"), tr("الحالة", "Status"), tr("تاريخ الإضافة", "Created in Riyadh"),
+      ],
+      rows: filteredClients.map(client => [
+        client.client_number == null ? null : String(client.client_number), client.client_name,
+        client.phone == null ? null : String(client.phone), client.email, client.city, client.address,
+        client.contact_person, client.company_type,
+        client.national_id == null ? null : String(client.national_id),
+        client.commercial_registration == null ? null : String(client.commercial_registration),
+        branchName(client.branch_id),
+        String(client.status || "Active").toLowerCase() === "active" ? tr("نشط", "Active")
+          : String(client.status).toLowerCase() === "inactive" ? tr("غير نشط", "Inactive") : client.status,
+        excelRiyadhTime(client.created_at),
+      ]),
+    }];
+  }
+
   const activeClients =
     clients.filter(
       (client) =>
@@ -415,12 +442,15 @@ export default function ClientsPage() {
 
           </div>
 
-          <button
-            hidden={currentRole === "quality_manager"} onClick={addNewClient}
-            className="bg-blue-700 hover:bg-blue-800 text-white px-6 py-3 rounded-lg font-semibold"
-          >
-            {language === "ar" ? "+ إضافة عميل" : "+ Add Client"}
-          </button>
+          <div className="flex flex-wrap items-start gap-2">
+            <ExcelDownload file="clients" sheets={clientSheets} disabled={loading || filteredClients.length === 0} />
+            <button
+              hidden={currentRole === "quality_manager"} onClick={addNewClient}
+              className="bg-blue-700 hover:bg-blue-800 text-white px-6 py-3 rounded-lg font-semibold"
+            >
+              {language === "ar" ? "+ إضافة عميل" : "+ Add Client"}
+            </button>
+          </div>
 
         </div>
 

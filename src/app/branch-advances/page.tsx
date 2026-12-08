@@ -3,8 +3,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import BackButton from "@/components/BackButton";
+import ExcelDownload from "@/components/ExcelDownload";
+import { allExcelRows, excelNumber, excelRiyadhTime } from "@/lib/excelExport";
+import { useLanguage } from "@/components/LanguageProvider";
 import { getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
+import { riyadhDate } from "../finance/finance-ui";
 
 const roles = ["branch_manager", "accountant", "lab_manager", "admin"];
 const currency = new Intl.NumberFormat("ar-SA", { style: "currency", currency: "SAR" });
@@ -29,6 +33,23 @@ type Advance = {
   branches: { branch_name?: string; name?: string } | null;
 };
 
+function advanceStatus(row: Pick<Advance, "requester_signature" | "lab_manager_at" | "accountant_at">, ar: boolean) {
+  if (!row.requester_signature) return ar ? "بانتظار إعادة توقيع مقدّم الطلب" : "Awaiting requester signature";
+  if (row.lab_manager_at) return ar ? "معتمد" : "Approved";
+  if (row.accountant_at) return ar ? "بانتظار مدير المختبر" : "Awaiting lab manager";
+  return ar ? "بانتظار المحاسب" : "Awaiting accountant";
+}
+
+function advanceMonthBounds(month: string) {
+  if (!/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month)) return null;
+  const [year, number] = month.split("-").map(Number);
+  const nextMonth = number === 12 ? `${year + 1}-01` : `${year}-${String(number + 1).padStart(2, "0")}`;
+  return {
+    start: `${month}-01T00:00:00+03:00`,
+    end: `${nextMonth}-01T00:00:00+03:00`,
+  };
+}
+
 function Signature({ label, name, signature, at }: { label: string; name: string | null; signature: string | null; at: string | null }) {
   return <div className="rounded border p-3">
     <h3 className="font-bold">{label}</h3>
@@ -41,22 +62,58 @@ function Signature({ label, name, signature, at }: { label: string; name: string
 
 function Advances() {
   const actor = getSavedUser();
-  const [rows, setRows] = useState<Advance[]>([]);
+  const { language } = useLanguage();
+  const role = actor?.role.trim().toLowerCase();
+  const isBranchManager = role === "branch_manager";
+  const [branches, setBranches] = useState<{ id: number; name: string }[] | null>(null);
+  const [branchError, setBranchError] = useState("");
+  const [selectedBranch, setSelectedBranch] = useState("");
+  const [month, setMonth] = useState(() => riyadhDate().slice(0, 7));
+  const branchId = isBranchManager ? actor?.branch_id || "" : selectedBranch;
+  const [list, setList] = useState<{ rows: Advance[]; error: string } | null>(null);
+  const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [amount, setAmount] = useState("");
   const [purpose, setPurpose] = useState("");
   const [edit, setEdit] = useState<Advance | null>(null);
 
-  async function refresh() {
-    const result = await supabase.from("branch_advances").select("*,branches(*)").order("id", { ascending: false });
-    if (result.error) setError(result.error.message);
-    else setRows(result.data as Advance[]);
-    setLoading(false);
+  useEffect(() => {
+    if (isBranchManager) return;
+    let active = true;
+    async function loadBranches() {
+      const { data, error } = await supabase.from("branches").select("id,name").order("name").order("id");
+      if (!active) return;
+      if (error) setBranchError("تعذّر تحميل الفروع. يرجى تحديث الصفحة.");
+      else setBranches(data ?? []);
+    }
+    void loadBranches();
+    return () => { active = false; };
+  }, [isBranchManager]);
+
+  const { start, end } = advanceMonthBounds(month) ?? {};
+  useEffect(() => {
+    if (!branchId || !start || !end) return;
+    let active = true;
+    async function loadRequests() {
+      const { data, error } = await supabase.from("branch_advances").select("*,branches(*)")
+        .eq("branch_id", branchId)
+        .gte("requested_at", start).lt("requested_at", end)
+        .order("id", { ascending: false });
+      if (active) setList({ rows: (data ?? []) as Advance[], error: error?.message ?? "" });
+    }
+    void loadRequests();
+    return () => { active = false; };
+  }, [branchId, start, end, revision]);
+
+  function refresh() {
+    setList(null);
+    setRevision(current => current + 1);
   }
 
-  useEffect(() => { void refresh(); }, []);
+  const rows = list?.rows ?? [];
+  const hasFilters = Boolean(branchId && start && end);
+  const loading = hasFilters && list === null;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -68,7 +125,7 @@ function Advances() {
     else {
       setAmount("");
       setPurpose("");
-      await refresh();
+      refresh();
     }
     setBusy(false);
   }
@@ -79,7 +136,7 @@ function Advances() {
     setBusy(true);
     const result = await supabase.rpc("approve_branch_advance", { p_id: row.id, p_stage: stage, p_revision: row.record_revision });
     if (result.error) setError(result.error.message);
-    else await refresh();
+    else refresh();
     setBusy(false);
   }
 
@@ -94,7 +151,7 @@ function Advances() {
       });
       if (error) throw error;
       setEdit(null);
-      await refresh();
+      refresh();
     } catch (error) {
       setError(error && typeof error === "object" && "message" in error ? String(error.message) : "تعذّرت إدارة العهدة.");
     } finally {
@@ -109,7 +166,7 @@ function Advances() {
     try {
       const { error } = await supabase.rpc("resign_branch_advance", { p_id: row.id, p_revision: row.record_revision });
       if (error) throw error;
-      await refresh();
+      refresh();
     } catch (error) {
       setError(error && typeof error === "object" && "message" in error ? String(error.message) : "تعذّر التوقيع.");
     } finally {
@@ -117,12 +174,72 @@ function Advances() {
     }
   }
 
-  const role = actor?.role.trim().toLowerCase();
+  async function advanceSheets() {
+    if (!branchId || !start || !end) throw new Error("Missing branch or month");
+    const query = supabase.from("branch_advances")
+      .select("id,branch_id,requester_name,requester_signature,requested_at,amount,purpose,accountant_name,accountant_at,lab_manager_name,lab_manager_at,branches(*)")
+      .eq("branch_id", branchId)
+      .gte("requested_at", start).lt("requested_at", end)
+      .order("id", { ascending: false });
+    const records = await allExcelRows((from, to) => query.range(from, to));
+    const l = (ar: string, en: string) => language === "ar" ? ar : en;
+    return [{
+      name: l("العهد", "Branch advances"),
+      headers: [l("رقم الطلب", "Request number"), l("الفرع", "Branch"),
+        l("مقدّم الطلب", "Requested by"), l("تاريخ الطلب", "Requested in Riyadh"),
+        l("المبلغ (ر.س)", "Amount (SAR)"), l("الغرض", "Purpose"), l("الحالة", "Status"),
+        l("المحاسب", "Accountant"), l("موافقة المحاسب", "Accountant approval in Riyadh"),
+        l("مدير المختبر", "Lab manager"), l("اعتماد مدير المختبر", "Lab manager approval in Riyadh")],
+      rows: records.map(row => {
+        const branch = Array.isArray(row.branches) ? row.branches[0] : row.branches;
+        return [
+          String(row.id), branch?.branch_name || branch?.name || `${l("فرع", "Branch")} ${row.branch_id}`,
+          row.requester_name, excelRiyadhTime(row.requested_at), excelNumber(row.amount), row.purpose,
+          advanceStatus(row, language === "ar"), row.accountant_name, excelRiyadhTime(row.accountant_at),
+          row.lab_manager_name, excelRiyadhTime(row.lab_manager_at),
+        ];
+      }),
+    }];
+  }
+
   const admin = role === "admin";
   const labManager = role === "lab_manager" || (role === "admin" && Number(actor?.id) === 1);
   return <main dir="rtl" className="mx-auto max-w-5xl space-y-5 p-4 sm:p-8">
     <BackButton href="/dashboard" />
-    <h1 className="text-2xl font-bold text-slate-900">طلبات صرف العهدة المالية للفروع</h1>
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <h1 className="text-2xl font-bold text-slate-900">طلبات صرف العهدة المالية للفروع</h1>
+      <ExcelDownload file={`branch-advances-${branchId}-${month}`} sheets={advanceSheets}
+        disabled={busy || !hasFilters || loading || rows.length === 0} />
+    </header>
+    <section className="grid gap-3 rounded-lg border bg-white p-4 sm:grid-cols-2">
+      {!isBranchManager && (branchError ? <p role="alert" className="text-red-800">{branchError}</p>
+        : branches === null ? <p>جارٍ تحميل الفروع...</p>
+        : branches.length === 0 ? <p>لا توجد فروع متاحة.</p>
+        : <label className="block max-w-sm font-semibold">الفرع
+          <select value={selectedBranch} disabled={busy}
+            className="mt-1 block min-h-11 w-full rounded border border-slate-300 p-2"
+            onChange={event => {
+              setSelectedBranch(event.target.value);
+              setList(null);
+              setError("");
+              setEdit(null);
+            }}>
+            <option value="">اختاري فرعًا لعرض طلباته</option>
+            {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+          </select>
+        </label>)}
+      <label className="block min-w-0 max-w-sm font-semibold">شهر تقديم الطلب
+        <input type="month" value={month} disabled={busy}
+          className="mt-1 block min-h-11 w-full min-w-0 rounded border border-slate-300 p-2"
+          onChange={event => {
+            setMonth(event.target.value);
+            setList(null);
+            setError("");
+            setEdit(null);
+          }} />
+      </label>
+    </section>
+    {isBranchManager && !branchId && <p>حسابك غير مرتبط بفرع.</p>}
     {actor?.branch_id && role === "branch_manager" && <form onSubmit={submit} className="space-y-3 rounded-lg border bg-white p-4">
       <label className="block">المبلغ المطلوب (ريال سعودي)
         <input required type="number" min="0.01" max="9999999999.99" step="0.01" value={amount}
@@ -136,10 +253,12 @@ function Advances() {
     </form>}
     {error && <p role="alert" className="rounded bg-red-50 p-3 text-red-800">{error}</p>}
     {loading && <p>جارٍ تحميل الطلبات...</p>}
-    {!loading && !error && rows.length === 0 && <p>لا توجد طلبات صرف عهدة.</p>}
+    {list?.error && <p role="alert" className="rounded bg-red-50 p-3 text-red-800">{list.error}</p>}
+    {!start && <p>اختاري شهر تقديم الطلب لعرض العهد.</p>}
+    {hasFilters && !loading && !list?.error && rows.length === 0 && <p>لا توجد طلبات صرف عهدة لهذا الفرع خلال الشهر المختار.</p>}
     {rows.map(row => <article key={row.id} className="space-y-3 rounded-lg border bg-white p-4">
       <h2 className="font-bold">طلب رقم {row.id} · {row.branches?.branch_name || row.branches?.name || `فرع ${row.branch_id}`}</h2>
-      <p>{currency.format(row.amount)} · {!row.requester_signature ? "بانتظار إعادة توقيع مقدّم الطلب" : row.lab_manager_at ? "معتمد" : row.accountant_at ? "بانتظار مدير المختبر" : "بانتظار المحاسب"}</p>
+      <p>{currency.format(row.amount)} · {advanceStatus(row, true)}</p>
       <p className="whitespace-pre-wrap break-words">{row.purpose}</p>
       <div className="grid gap-3 sm:grid-cols-3">
         <Signature label="مقدّم الطلب" name={row.requester_name} signature={row.requester_signature} at={row.requester_signature ? row.requested_at : null} />

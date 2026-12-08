@@ -2,6 +2,8 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
+import ExcelDownload from "@/components/ExcelDownload";
+import { allExcelRows, excelDay, excelNumber, excelRowsForIds } from "@/lib/excelExport";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
@@ -349,6 +351,69 @@ function Transactions() {
   const defaultBranch = branch || (allowedBranches.length === 1 ? String(allowedBranches[0].id) : "");
   const records = kind === "expenses" ? expenses : invoices;
 
+  async function transactionSheets() {
+    let expenseQuery = supabase.from("branch_expenses")
+      .select("id,branch_id,expense_date,supplier_name,description,amount,advance_id")
+      .order("id", { ascending: false });
+    let invoiceQuery = supabase.from("customer_invoices")
+      .select("id,branch_id,invoice_number,invoice_date,customer_name,amount,contract_id,external_request_id")
+      .order("id", { ascending: false });
+    const branchScope = branch ? Number(branch) : assignedBranch;
+    if (branchScope != null) {
+      expenseQuery = expenseQuery.eq("branch_id", branchScope);
+      invoiceQuery = invoiceQuery.eq("branch_id", branchScope);
+    }
+
+    const [expenseRows, invoiceRows] = await Promise.all([
+      allExcelRows((from, to) => expenseQuery.range(from, to)),
+      allExcelRows((from, to) => invoiceQuery.range(from, to)),
+    ]);
+    const invoiceIds = invoiceRows.map(row => row.id);
+    async function loadExportBalances() {
+      const byId = new Map<string, { paid_amount: number | string; remaining_amount: number | string }>();
+      for (let offset = 0; offset < invoiceIds.length; offset += pageSize) {
+        const { data, error } = await supabase.rpc("customer_invoice_balances", {
+          p_invoice_ids: invoiceIds.slice(offset, offset + pageSize),
+        });
+        if (error) throw error;
+        for (const row of data ?? []) byId.set(String(row.invoice_id), row);
+      }
+      return byId;
+    }
+    const [paymentRows, exportBalances] = await Promise.all([
+      excelRowsForIds(invoiceIds, (ids, from, to) => supabase.from("customer_invoice_payments")
+        .select("id,invoice_id,payment_date,amount").in("invoice_id", ids)
+        .order("id", { ascending: false }).range(from, to)),
+      loadExportBalances(),
+    ]);
+    const invoiceById = new Map(invoiceRows.map(invoice => [String(invoice.id), invoice]));
+    return [{
+      name: "المصروفات",
+      headers: ["رقم السجل", "الفرع", "التاريخ", "المورّد", "الوصف", "المبلغ (ر.س)", "رقم العهدة"],
+      rows: expenseRows.map(row => [String(row.id), branchName(row.branch_id), excelDay(row.expense_date),
+        row.supplier_name, row.description, excelNumber(row.amount), row.advance_id == null ? null : String(row.advance_id)]),
+    }, {
+      name: "فواتير العملاء",
+      headers: ["رقم الفاتورة", "الفرع", "التاريخ", "العميل", "قيمة الفاتورة (ر.س)", "المدفوع (ر.س)",
+        "المتبقي (ر.س)", "رقم سجل العقد", "رقم سجل طلب الفحص"],
+      rows: invoiceRows.map(row => {
+        const balance = exportBalances.get(String(row.id));
+        return [String(row.invoice_number), branchName(row.branch_id), excelDay(row.invoice_date),
+          row.customer_name, excelNumber(row.amount), excelNumber(balance?.paid_amount), excelNumber(balance?.remaining_amount),
+          row.contract_id == null ? null : String(row.contract_id),
+          row.external_request_id == null ? null : String(row.external_request_id)];
+      }),
+    }, {
+      name: "الدفعات",
+      headers: ["رقم الدفعة", "رقم الفاتورة", "العميل", "الفرع", "التاريخ", "المبلغ (ر.س)"],
+      rows: paymentRows.map(row => {
+        const invoice = invoiceById.get(String(row.invoice_id));
+        return [String(row.id), String(invoice?.invoice_number ?? row.invoice_id), invoice?.customer_name,
+          invoice ? branchName(invoice.branch_id) : null, excelDay(row.payment_date), excelNumber(row.amount)];
+      }),
+    }];
+  }
+
   function selectKind(next: RecordKind) {
     setEditing(null);
     setCreating(false);
@@ -362,7 +427,11 @@ function Transactions() {
     <main dir="rtl" className="mx-auto w-full min-w-0 max-w-5xl space-y-5 p-4 sm:p-8">
       <header className="space-y-3">
         <Link href="/finance" className={financeSecondary}>الملخّص المالي</Link>
-        <h1 className="text-2xl font-bold text-blue-900 sm:text-3xl">المصروفات والفواتير</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold text-blue-900 sm:text-3xl">المصروفات والفواتير</h1>
+          <ExcelDownload file="finance-transactions" sheets={transactionSheets}
+            label="تنزيل الحركة المالية Excel" disabled={busy || loading} />
+        </div>
       </header>
 
       <section className={financePanel} aria-label="اختيار السجل">

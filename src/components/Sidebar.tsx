@@ -1,6 +1,7 @@
 "use client";
 
 import { useUiText } from "@/lib/uiText";
+import { staffRoleLabels } from "@/lib/staffRoles";
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -57,12 +58,7 @@ async function switchRole(nextRole: string) {
     setSwitchingRole(false);
   }
 }
-const roleLabels: Record<string, [string, string]> = {
-  branch_manager: ["مدير فرع", "Branch manager"],
-  quality_manager: ["مدير جودة", "Quality manager"],
-  technician: ["فني", "Technician"],
-  technical_manager: ["مدير فني", "Technical manager"],
-};
+
 
 
 const logout = async () => {
@@ -96,6 +92,7 @@ const groups = [
     ["/contracts", "▧", t("العقود", "Contracts"), permitted("admin", "accountant", "branch_manager", "technical_manager", "quality_manager", "lab_manager", "reception")],
   ] },
   { title: t("المختبر", "Laboratory"), links: [
+    ["/quality-files", "▧", t("ملفات الجودة", "Quality files"), leadAdmin || permitted("quality_manager", "technical_manager")],
     ["/samples", "◇", t("العينات", "Samples"), permitted("admin", "branch_manager", "technical_manager", "quality_manager", "lab_manager")],
     ["/tests", "⊞", t("الفحوصات", "Tests"), permitted("admin", "branch_manager", "technical_manager", "lab_manager")],
     ["/technician/tasks", "✓", t("مهامي", "My tasks"), permitted("technician")],
@@ -106,6 +103,7 @@ const groups = [
   ] },
   { title: t("المالية", "Finance"), links: [
     ["/finance", "▥", t("الملخّص المالي", "Financial summary"), leadAdmin || permitted("branch_manager", "accountant", "lab_manager")],
+    ["/finance/claims", "▤", t("المطالبات المالية", "Financial claims"), leadAdmin || permitted("branch_manager", "technical_manager", "accountant", "lab_manager", "quality_manager")],
     ["/branch-advances", "↔", t("طلبات صرف العهدة", "Branch advance requests"), permitted("admin", "branch_manager", "accountant", "lab_manager")],
     ["/quotations", "▧", t("عروض الأسعار", "Quotations"), leadAdmin || permitted("branch_manager", "accountant", "technical_manager", "quality_manager")],
   ] },
@@ -158,9 +156,9 @@ return (
         {roles.length > 1 ? <label>
           <span>{t("الدور الحالي", "Active role")}</span>
           <select value={role ?? ""} disabled={switchingRole} onChange={event => void switchRole(event.target.value)}>
-            {roles.map(option => <option key={option} value={option}>{roleLabels[option]?.[ar ? 0 : 1] || ui(option)}</option>)}
+            {roles.map(option => <option key={option} value={option}>{staffRoleLabels[option]?.[ar ? 0 : 1] || ui(option)}</option>)}
           </select>
-        </label> : <small>{roleLabels[role ?? ""]?.[ar ? 0 : 1] || ui(role || "-")}</small>}
+        </label> : <small>{staffRoleLabels[role ?? ""]?.[ar ? 0 : 1] || ui(role || "-")}</small>}
         {roleError && <p role="alert">{roleError}</p>}
       </div>}
       <nav aria-label={t("القائمة الرئيسية", "Main navigation")}>

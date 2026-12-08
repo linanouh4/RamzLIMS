@@ -1,6 +1,9 @@
 "use client";
 
 import BackButton from "@/components/BackButton";
+import ExcelDownload from "@/components/ExcelDownload";
+import { useLanguage } from "@/components/LanguageProvider";
+import { allExcelRows, excelBranchName } from "@/lib/excelExport";
 import { useUiText } from "@/lib/uiText";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -11,6 +14,7 @@ import { getSavedUser } from "@/lib/auth";
 
 export default function TestsPage() {
   const ui = useUiText();
+  const { language } = useLanguage();
   const router = useRouter();
   const [tests, setTests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -25,6 +29,28 @@ export default function TestsPage() {
     loadTests();
   }, []);
 
+  function testsQuery(user: NonNullable<ReturnType<typeof getSavedUser>>) {
+    const query = supabase.from("tests").select("*").order("test_name").order("id");
+    return user.role === "branch_manager" ? query.eq("branch_id", Number(user.branch_id)) : query;
+  }
+
+  async function testSheets() {
+    const user = getSavedUser();
+    if (!user || (user.role === "branch_manager" && !user.branch_id)) throw new Error("Missing test scope");
+    const query = testsQuery(user);
+    const [branchName, rows] = await Promise.all([
+      excelBranchName(language === "ar"),
+      allExcelRows((from, to) => query.range(from, to)),
+    ]);
+    const l = (ar: string, en: string) => language === "ar" ? ar : en;
+    return [{
+      name: l("الاختبارات", "Tests"),
+      headers: [l("رقم الاختبار", "Test ID"), l("اسم الاختبار", "Test name"),
+        l("التصنيف", "Category"), l("المواصفة", "Standard"), l("الوحدة", "Unit"), l("الفرع", "Branch")],
+      rows: rows.map(row => [String(row.id), row.test_name, row.category, row.standard, row.unit, branchName(row.branch_id)]),
+    }];
+  }
+
   async function loadTests() {
     setLoading(true);
     try {
@@ -38,21 +64,13 @@ export default function TestsPage() {
 
       setCurrentRole(currentUser.role?.trim().toLowerCase() || null);
 
-      let query = supabase
-        .from("tests")
-        .select("*")
-        .order("test_name", { ascending: true });
-
-      if (currentUser.role === "branch_manager") {
-        if (!currentUser.branch_id) {
-          alert(ui("مدير الفرع غير مرتبط بأي فرع."));
-          setTests([]);
-          return;
-        }
-        query = query.eq("branch_id", Number(currentUser.branch_id));
+      if (currentUser.role === "branch_manager" && !currentUser.branch_id) {
+        alert(ui("مدير الفرع غير مرتبط بأي فرع."));
+        setTests([]);
+        return;
       }
 
-      const { data, error } = await query;
+      const { data, error } = await testsQuery(currentUser);
       if (error) {
         console.error("LOAD TESTS ERROR:", error);
         alert(error.message);
@@ -136,7 +154,7 @@ export default function TestsPage() {
     <ProtectedRoute>
       <div className="p-8 min-h-screen bg-gray-100">
         <div className="max-w-6xl mx-auto">
-          <div className="flex justify-between items-center mb-6">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <BackButton onClick={() => {
                   if (window.history.length > 1) {
@@ -154,15 +172,18 @@ export default function TestsPage() {
                 </p>
               </div>
             </div>
-            <button
-              onClick={() => {
-                setSelectedTest(null);
-                setOpenModal(true);
-              }}
-              className="bg-blue-700 hover:bg-blue-800 text-white px-5 py-2 rounded-lg"
-            >
-              {ui("+ Add Test")}
-            </button>
+            <div className="flex flex-wrap items-start gap-2">
+              <ExcelDownload file="tests" sheets={testSheets} disabled={loading || tests.length === 0} />
+              <button
+                onClick={() => {
+                  setSelectedTest(null);
+                  setOpenModal(true);
+                }}
+                className="bg-blue-700 hover:bg-blue-800 text-white px-5 py-2 rounded-lg"
+              >
+                {ui("+ Add Test")}
+              </button>
+            </div>
           </div>
 
           {loading ? (

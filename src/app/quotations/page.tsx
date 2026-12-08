@@ -1,6 +1,9 @@
 "use client";
 
 import BackButton from "@/components/BackButton";
+import ExcelDownload from "@/components/ExcelDownload";
+import { useLanguage } from "@/components/LanguageProvider";
+import { allExcelRows, excelBranchName, excelDay, excelNumber, excelRiyadhTime, excelRowsForIds } from "@/lib/excelExport";
 import { useUiText } from "@/lib/uiText";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -19,8 +22,24 @@ type Quote = {
   status: string;
 };
 
+function quotationsQuery(user: ReturnType<typeof getSavedUser>) {
+  const query = supabase.from("quotations")
+    .select("id,draft_version,quote_no,quote_date,customer_name,subject,status,branch_id,contact_person,mobile,email,project_name,city,region,approved_at")
+    .order("quote_date", { ascending: false }).order("id", { ascending: false });
+
+  const qualityBranch = getQualityBranchView(user);
+  if (qualityBranch !== null) return query.eq("branch_id", qualityBranch);
+  if (user?.role?.trim().toLowerCase() === "admin") {
+    const savedBranch = sessionStorage.getItem("ramz.admin.clientBranch");
+    const branchId = savedBranch && /^[1-9]\d*$/.test(savedBranch) ? Number(savedBranch) : 0;
+    if (branchId > 0 && Number.isSafeInteger(branchId)) return query.eq("branch_id", branchId);
+  }
+  return query;
+}
+
 function QuotationList() {
   const ui = useUiText();
+  const { language } = useLanguage();
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -72,24 +91,7 @@ function QuotationList() {
           return;
         }
 
-        let query = supabase
-          .from("quotations")
-          .select("id, draft_version, quote_no, quote_date, customer_name, subject, status")
-          .order("quote_date", { ascending: false })
-          .order("id", { ascending: false });
-
-        const qualityBranch = getQualityBranchView(user);
-        if (qualityBranch !== null) {
-          query = query.eq("branch_id", qualityBranch);
-        } else if (role === "admin") {
-          const savedBranch = sessionStorage.getItem("ramz.admin.clientBranch");
-          const branchId = savedBranch && /^[1-9]\d*$/.test(savedBranch) ? Number(savedBranch) : 0;
-          if (branchId > 0 && Number.isSafeInteger(branchId)) {
-            query = query.eq("branch_id", branchId);
-          }
-        }
-
-        const { data, error: queryError } = await query;
+        const { data, error: queryError } = await quotationsQuery(user);
 
         if (queryError) throw queryError;
         if (active) setQuotes(data ?? []);
@@ -104,16 +106,60 @@ function QuotationList() {
     return () => { active = false; };
   }, [attempt]);
 
+  async function quoteSheets() {
+    const user = getSavedUser();
+    const query = quotationsQuery(user);
+    const quoteRows = await allExcelRows((from, to) => query.range(from, to));
+    const [branchName, lines] = await Promise.all([
+      excelBranchName(language === "ar"),
+      excelRowsForIds(quoteRows.map(row => row.id), (ids, from, to) => supabase.from("quotation_items")
+        .select("quotation_id,line_no,test_name,unit,quantity,unit_price,line_total,method_or_notes,saac_scope_status")
+        .in("quotation_id", ids).order("quotation_id").order("line_no").order("id").range(from, to)),
+    ]);
+    const quoteNumbers = new Map(quoteRows.map(row => [String(row.id), row.quote_no]));
+    const l = (ar: string, en: string) => language === "ar" ? ar : en;
+    const lineTotals = new Map<string, number>();
+    for (const item of lines) {
+      const key = String(item.quotation_id);
+      lineTotals.set(key, (lineTotals.get(key) ?? 0) + Math.round(Number(item.line_total) * 100));
+    }
+    return [{
+      name: l("عروض الأسعار", "Quotations"),
+      headers: [l("رقم العرض", "Quote number"), l("التاريخ", "Date"), l("العميل", "Customer"),
+        l("الموضوع", "Subject"), l("الحالة", "Status"), l("الفرع", "Branch"),
+        l("المشروع", "Project"), l("المدينة", "City"), l("المنطقة", "Region"),
+        l("جهة الاتصال", "Contact"), l("الجوال", "Mobile"), l("البريد", "Email"),
+        l("إجمالي البنود (ر.س)", "Line subtotal (SAR)"), l("تاريخ الاعتماد", "Approved in Riyadh")],
+      rows: quoteRows.map(row => [String(row.quote_no), excelDay(row.quote_date), row.customer_name,
+        row.subject, row.status === "Approved" ? l("معتمد", "Approved")
+          : row.status === "Draft" ? l("مسودة", "Draft") : row.status,
+        branchName(row.branch_id), row.project_name, row.city, row.region, row.contact_person,
+        row.mobile == null ? null : String(row.mobile), row.email,
+        lineTotals.has(String(row.id)) ? (lineTotals.get(String(row.id)) ?? 0) / 100 : null,
+        excelRiyadhTime(row.approved_at)]),
+    }, {
+      name: l("بنود عروض الأسعار", "Quotation lines"),
+      headers: [l("رقم العرض", "Quote number"), l("رقم البند", "Line number"), l("الاختبار", "Test"),
+        l("الوحدة", "Unit"), l("الكمية", "Quantity"), l("سعر الوحدة (ر.س)", "Unit price (SAR)"),
+        l("إجمالي البند (ر.س)", "Line total (SAR)"), l("المواصفة أو الملاحظات", "Method or notes"),
+        l("حالة الاعتماد", "Accreditation status")],
+      rows: lines.map(row => [String(quoteNumbers.get(String(row.quotation_id)) ?? row.quotation_id),
+        excelNumber(row.line_no), row.test_name, row.unit, excelNumber(row.quantity),
+        excelNumber(row.unit_price), excelNumber(row.line_total), row.method_or_notes, row.saac_scope_status]),
+    }];
+  }
+
   return (
     <main className="min-h-screen bg-slate-100 p-4 md:p-8">
       <div className="mx-auto max-w-6xl">
-        <header className="mb-6 flex items-center justify-between gap-4">
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <h1 className="text-3xl font-bold text-blue-900">{ui("عروض الأسعار")}</h1>
           {!loading && !error && actor?.role !== "quality_manager" && (
             <Link href="/quotations/new" className="rounded-lg bg-blue-700 px-4 py-2 text-white hover:bg-blue-800">
               {ui("إنشاء عرض سعر")}
             </Link>
           )}
+          <ExcelDownload file="quotations" sheets={quoteSheets} disabled={loading || Boolean(error) || quotes.length === 0} />
           <BackButton href="/dashboard" />
         </header>
 

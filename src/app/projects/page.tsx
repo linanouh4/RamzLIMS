@@ -1,6 +1,9 @@
 "use client";
 
+import { useLanguage } from "@/components/LanguageProvider";
 import BackButton from "@/components/BackButton";
+import ExcelDownload from "@/components/ExcelDownload";
+import { allExcelRows, excelBranchName, excelRiyadhTime, excelRowsForIds } from "@/lib/excelExport";
 import { useUiText } from "@/lib/uiText";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -15,6 +18,7 @@ type CurrentUser = {
 };
 
 export default function ProjectsPage() {
+  const { language } = useLanguage();
   const ui = useUiText();
   const router = useRouter();
 
@@ -196,6 +200,41 @@ export default function ProjectsPage() {
   // LOAD PROJECTS
   // =========================
 
+  function projectQuery(user: CurrentUser) {
+    const query = supabase.from("projects").select("*").order("id", { ascending: false });
+    return user.role === "admin" ? query : query.eq("branch_id", user.branch_id);
+  }
+
+  async function projectSheets() {
+    if (!currentUser || (currentUser.role !== "admin" && currentUser.branch_id === null)) {
+      throw new Error("Missing project scope");
+    }
+    const query = projectQuery(currentUser);
+    const projectRows = await allExcelRows((from, to) => query.range(from, to));
+    const clientIds = [...new Set(projectRows.flatMap(row => row.client_id == null ? [] : [Number(row.client_id)]))];
+    const [branchName, projectClients] = await Promise.all([
+      excelBranchName(language === "ar"),
+      excelRowsForIds(clientIds, (ids, from, to) => supabase.from("clients")
+        .select("id,client_name,client_number").in("id", ids).order("id").range(from, to)),
+    ]);
+    const byId = new Map(projectClients.map(client => [Number(client.id), client]));
+    const l = (ar: string, en: string) => language === "ar" ? ar : en;
+    return [{
+      name: l("المشاريع", "Projects"),
+      headers: [l("رقم المشروع", "Project number"), l("اسم المشروع", "Project name"),
+        l("العميل", "Client"), l("رقم العميل", "Client number"), l("الموقع", "Location"),
+        l("الوصف", "Description"), l("الفرع", "Branch"), l("الحالة", "Status"),
+        l("تاريخ الإضافة", "Created in Riyadh")],
+      rows: projectRows.map(row => {
+        const client = byId.get(Number(row.client_id));
+        return [row.project_number == null ? null : String(row.project_number),
+          row.project_name, client?.client_name || row.client_name,
+          client?.client_number == null ? null : String(client.client_number),
+          row.location, row.description, branchName(row.branch_id), ui(row.status), excelRiyadhTime(row.created_at)];
+      }),
+    }];
+  }
+
   async function loadProjects(
     current?: CurrentUser
   ) {
@@ -243,36 +282,13 @@ export default function ProjectsPage() {
         };
       }
 
-      let query = supabase
-        .from("projects")
-        .select("*")
-        .order("id", {
-          ascending: false,
-        });
-
-      // ADMIN يشوف جميع المشاريع
-      // مدير الفرع يشوف مشاريع فرعه فقط
-
-      if (user.role !== "admin") {
-        if (user.branch_id === null) {
-          alert(
-            ui("المستخدم الحالي غير مرتبط بأي فرع.")
-          );
-
-          setProjects([]);
-          return;
-        }
-
-        query = query.eq(
-          "branch_id",
-          user.branch_id
-        );
+      if (user.role !== "admin" && user.branch_id === null) {
+        alert(ui("المستخدم الحالي غير مرتبط بأي فرع."));
+        setProjects([]);
+        return;
       }
 
-      const {
-        data,
-        error,
-      } = await query;
+      const { data, error } = await projectQuery(user);
 
       if (error) {
         console.error(
@@ -561,7 +577,7 @@ export default function ProjectsPage() {
 
         {/* HEADER */}
 
-        <div className="flex items-center gap-3 mb-8">
+        <div className="mb-8 flex flex-wrap items-center gap-3">
 
           <BackButton onClick={() =>
               router.push("/dashboard")
@@ -585,6 +601,9 @@ export default function ProjectsPage() {
 
           </div>
 
+          <div className="ms-auto">
+            <ExcelDownload file="projects" sheets={projectSheets} disabled={loading || projects.length === 0} />
+          </div>
         </div>
 
         {/* ADD PROJECT */}

@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import BackButton from "@/components/BackButton";
+import ExcelDownload from "@/components/ExcelDownload";
+import { excelNumber } from "@/lib/excelExport";
 import { supabase } from "@/lib/supabase";
 import { financeField, financePanel, financePrimary, money, riyadhDate, useFinanceBranches } from "./finance-ui";
 
@@ -91,13 +93,31 @@ function FinanceSummary() {
     return visible.reduce((sum, row) => sum + Number(row[key]), 0);
   }
 
+  function summarySheets() {
+    return groups.map(group => ({
+      name: group.title,
+      headers: [`البند · ${month}`, ...visible.map(row => branchName(row.branch_id)),
+        ...(visible.length > 1 ? ["الإجمالي"] : [])],
+      rows: group.metrics.map(([key, label, monetary]) => [
+        monetary ? `${label} (ر.س)` : label,
+        ...visible.map(row => excelNumber(row[key])),
+        ...(visible.length > 1 ? [total(key)] : []),
+      ]),
+    }));
+  }
+
   return (
     <main dir="rtl" className="mx-auto w-full min-w-0 max-w-6xl space-y-5 p-4 sm:p-8">
       <header className="space-y-3">
         <BackButton href="/dashboard" />
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h1 className="text-2xl font-bold text-blue-900 sm:text-3xl">الملخّص المالي</h1>
-          <Link href="/finance/transactions" className={financePrimary}>المصروفات والفواتير</Link>
+          <div className="flex flex-wrap items-start gap-2">
+            <ExcelDownload file={`finance-summary-${month}`} sheets={summarySheets}
+              label="تنزيل الملخّص Excel" disabled={visible.length === 0 || error} />
+            <Link href="/finance/transactions" className={financePrimary}>المصروفات والفواتير</Link>
+            <Link href="/finance/claims" className={financePrimary}>المطالبات المالية</Link>
+          </div>
         </div>
       </header>
 
