@@ -5,11 +5,10 @@ import Link from "next/link";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
+import { financeField as field, financePanel, financePrimary, financeSecondary, money, riyadhDate, useFinanceBranches } from "../finance-ui";
 
 const bucket = "ramz-finance-attachments";
-const money = new Intl.NumberFormat("ar-SA", { style: "currency", currency: "SAR" });
-const box = "grid gap-3 rounded border p-4";
-const field = "block w-full rounded border p-2";
+const box = "grid min-w-0 gap-3 rounded-lg border border-slate-200 p-4";
 
 type RecordKind = "expenses" | "invoices";
 type AdminRecord = {
@@ -59,79 +58,90 @@ function Attachments({ kind, id, onError }: {
   }
 
   return (
-    <div className="grid gap-2">
-      <button type="button" disabled={busy} onClick={() => void run(list)}>
-        عرض المرفقات
-      </button>
-      <p role="status">{busy ? "جارٍ معالجة المرفق..." : attachmentMessage}</p>
-      {files?.length === 0 && <p>لا توجد مرفقات.</p>}
-      {files?.map((name, index) => (
-        <button key={name} type="button" disabled={busy} onClick={() => void run(async () => {
-          const { data, error } = await supabase.storage.from(bucket)
-            .createSignedUrl(`${folder}/${name}`, 60);
-          if (error) throw error;
-          const link = document.createElement("a");
-          link.href = data.signedUrl;
-          link.target = "_blank";
-          link.rel = "noopener noreferrer";
-          link.click();
-        })}>
-          فتح المرفق {index + 1} ({name.split(".").pop()})
-        </button>
-      ))}
-      <label>
-        رفع فاتورة أو إيصال
-        <input
-          className={field}
-          type="file"
-          accept="application/pdf,image/jpeg,image/png"
-          disabled={busy}
-          onChange={event => {
-            const file = event.target.files?.[0];
-            event.target.value = "";
-            if (!file) return;
-            void run(async () => {
-              const extensions: Record<string, string> = {
-                "application/pdf": "pdf",
-                "image/jpeg": "jpg",
-                "image/png": "png",
-              };
-              const extension = extensions[file.type];
-              if (!extension || file.size > 10485760) {
-                throw new Error("يرجى اختيار PDF أو JPG أو PNG بحجم لا يتجاوز 10 ميغابايت.");
-              }
-              const path = `${folder}/${crypto.randomUUID()}.${extension}`;
-              const { data, error } = await supabase.storage.from(bucket)
-                .upload(path, file, { contentType: file.type, upsert: false });
-              if (error) throw new Error(`فشل رفع المرفق: ${error.message}`);
-              if (data?.path !== path) {
-                throw new Error("لم يؤكد Supabase مسار الملف المرفوع.");
-              }
+    <details className="rounded-lg border border-slate-200 p-3" onToggle={event => {
+      if (event.currentTarget.open && files === null && !attachmentMessage) void run(list);
+    }}>
+      <summary className="cursor-pointer font-medium">المرفقات</summary>
+      <div className="mt-3 grid gap-2">
+        {(files !== null || attachmentMessage) && <button type="button" className={financeSecondary} disabled={busy}
+          onClick={() => void run(list)}>تحديث المرفقات</button>}
+        {(busy || attachmentMessage) && <p role="status">{busy ? "جارٍ معالجة المرفق..." : attachmentMessage}</p>}
+        {files?.length === 0 && <p>لا توجد مرفقات.</p>}
+        {files?.map((name, index) => (
+          <button key={name} type="button" className={financeSecondary} disabled={busy} onClick={() => void run(async () => {
+            const { data, error } = await supabase.storage.from(bucket)
+              .createSignedUrl(`${folder}/${name}`, 60);
+            if (error) throw error;
+            const link = document.createElement("a");
+            link.href = data.signedUrl;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.click();
+          })}>
+            فتح المرفق {index + 1} ({name.split(".").pop()})
+          </button>
+        ))}
+        <label>
+          رفع فاتورة أو إيصال
+          <input
+            className={field}
+            type="file"
+            accept="application/pdf,image/jpeg,image/png"
+            disabled={busy}
+            onChange={event => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (!file) return;
+              void run(async () => {
+                const extensions: Record<string, string> = {
+                  "application/pdf": "pdf",
+                  "image/jpeg": "jpg",
+                  "image/png": "png",
+                };
+                const extension = extensions[file.type];
+                if (!extension || file.size > 10485760) {
+                  throw new Error("يرجى اختيار PDF أو JPG أو PNG بحجم لا يتجاوز 10 ميغابايت.");
+                }
+                const path = `${folder}/${crypto.randomUUID()}.${extension}`;
+                const { data, error } = await supabase.storage.from(bucket)
+                  .upload(path, file, { contentType: file.type, upsert: false });
+                if (error) throw new Error(`فشل رفع المرفق: ${error.message}`);
+                if (data?.path !== path) {
+                  throw new Error("لم يؤكد Supabase مسار الملف المرفوع.");
+                }
 
-              const verification = await supabase.storage.from(bucket)
-                .createSignedUrl(path, 60);
-              if (verification.error || !verification.data?.signedUrl) {
-                throw new Error(
-                  `استلم Supabase الملف لكن تعذّر تأكيد فتحه للسجل ${id}: ` +
-                  (verification.error?.message ?? "لم يُرجع رابطًا للملف.")
-                );
-              }
-              setAttachmentMessage("تم رفع المرفق.");
-              try {
-                await list();
-              } catch {
-                setAttachmentMessage("تم رفع المرفق. تعذّر تحديث القائمة. اضغط على عرض المرفقات.");
-              }
-            });
-          }}
-        />
-      </label>
-    </div>
+                const verification = await supabase.storage.from(bucket)
+                  .createSignedUrl(path, 60);
+                if (verification.error || !verification.data?.signedUrl) {
+                  throw new Error(
+                    `استلم Supabase الملف لكن تعذّر تأكيد فتحه للسجل ${id}: ` +
+                    (verification.error?.message ?? "لم يُرجع رابطًا للملف.")
+                  );
+                }
+                setAttachmentMessage("تم رفع المرفق.");
+                try {
+                  await list();
+                } catch {
+                  setAttachmentMessage("تم رفع المرفق. تعذّر تحديث القائمة. اضغطي على تحديث المرفقات.");
+                }
+              });
+            }}
+          />
+        </label>
+      </div>
+    </details>
   );
 }
 
 function Transactions() {
-  const admin = getSavedUser()?.role.trim().toLowerCase() === "admin";
+  const user = getSavedUser();
+  const role = user?.role.trim().toLowerCase();
+  const admin = role === "admin";
+  const assignedBranch = role === "branch_manager" ? user?.branch_id : null;
+  const { branches, branchName } = useFinanceBranches();
+  const [branch, setBranch] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [page, setPage] = useState(0);
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -148,21 +158,24 @@ function Transactions() {
 
   async function load() {
     setLoading(true);
+    setLoadError("");
     try {
       const offset = page * pageSize;
       if (kind === "expenses") {
-        const { data, error } = await supabase.from("branch_expenses")
-          .select("id,branch_id,expense_date,supplier_name,description,amount,record_revision")
-          .order("id", { ascending: false }).range(offset, offset + pageSize);
+        const query = supabase.from("branch_expenses")
+          .select("id,branch_id,expense_date,supplier_name,description,amount,record_revision");
+        if (branch) query.eq("branch_id", Number(branch));
+        const { data, error } = await query.order("id", { ascending: false }).range(offset, offset + pageSize);
         if (error) throw error;
         setExpenses(data.slice(0, pageSize));
         setMore(data.length > pageSize);
         return;
       }
 
-      const { data, error } = await supabase.from("customer_invoices")
-        .select("id,branch_id,invoice_number,invoice_date,customer_name,amount,record_revision")
-        .order("id", { ascending: false }).range(offset, offset + pageSize);
+      const query = supabase.from("customer_invoices")
+        .select("id,branch_id,invoice_number,invoice_date,customer_name,amount,record_revision");
+      if (branch) query.eq("branch_id", Number(branch));
+      const { data, error } = await query.order("id", { ascending: false }).range(offset, offset + pageSize);
       if (error) throw error;
       const pageRows = data.slice(0, pageSize);
       setInvoices(pageRows);
@@ -190,6 +203,9 @@ function Transactions() {
           remaining_amount: number | string;
         }) => [String(balance.invoice_id), balance])
       ));
+    } catch (error) {
+      setLoadError(getMessage(error));
+      throw error;
     } finally {
       setLoading(false);
     }
@@ -202,7 +218,7 @@ function Transactions() {
     return "تعذّر إكمال العملية.";
   }
 
-  useEffect(() => { void load().catch(error => setMessage(getMessage(error))); }, [kind, page]);
+  useEffect(() => { void load().catch(() => undefined); }, [kind, page, branch]);
 
   async function manage(record: AdminRecord, remove: boolean, event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
@@ -233,12 +249,15 @@ function Transactions() {
     if (!admin) return null;
     const label = adminRecordLabels[record.kind];
     if (editing?.kind !== record.kind || editing.id !== record.id) return (
-      <div className="flex gap-3">
-        <button type="button" disabled={busy} className="rounded border px-3 py-2"
-          onClick={() => setEditing(record)}>تعديل {label}</button>
-        <button type="button" disabled={busy} className="rounded border px-3 py-2 text-red-700"
-          onClick={() => void manage(record, true)}>حذف {label}</button>
-      </div>
+      <details className="rounded-lg border border-slate-200 p-3">
+        <summary className="cursor-pointer font-medium">إجراءات {label}</summary>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" disabled={busy} className={financeSecondary}
+            onClick={() => setEditing(record)}>تعديل {label}</button>
+          <button type="button" disabled={busy} className="min-h-11 rounded-lg border border-red-200 px-4 py-2 font-semibold text-red-700"
+            onClick={() => void manage(record, true)}>حذف {label}</button>
+        </div>
+      </details>
     );
     return (
       <form className={box} onSubmit={event => void manage(editing, false, event)}>
@@ -299,7 +318,13 @@ function Transactions() {
             });
       if (result.error) throw result.error;
       form.reset();
-      setMessage("تم الحفظ.");
+      const newRecord = invoiceId === undefined;
+      if (newRecord) setCreating(false);
+      setMessage(newRecord ? "تم تسجيل العملية." : "تم تسجيل الدفعة.");
+      if (newRecord && page > 0) {
+        setPage(0);
+        return;
+      }
       try {
         await load();
       } catch {
@@ -316,105 +341,190 @@ function Transactions() {
     <label>{label}<input className={field} name={name} type="number" min="1" step="1" required={required} /></label>
   );
 
+  const recordLabel = kind === "expenses" ? "مصروفات الفروع" : "فواتير العملاء";
+  const actionLabel = kind === "expenses" ? "إضافة مصروف" : "إضافة فاتورة";
+  const allowedBranches = assignedBranch
+    ? [{ id: assignedBranch, name: branchName(assignedBranch) }]
+    : branches;
+  const defaultBranch = branch || (allowedBranches.length === 1 ? String(allowedBranches[0].id) : "");
+  const records = kind === "expenses" ? expenses : invoices;
+
+  function selectKind(next: RecordKind) {
+    setEditing(null);
+    setCreating(false);
+    setMessage("");
+    setMore(false);
+    setPage(0);
+    setKind(next);
+  }
+
   return (
-    <main dir="rtl" className="mx-auto grid max-w-4xl gap-5 p-6">
-      <Link href="/finance">العودة إلى الملخّص المالي</Link>
-      <h1 className="text-2xl font-bold">الحركة المالية</h1>
-      <label>السجل
-        <select className={field} value={kind} disabled={busy || loading} onChange={event => {
-          setEditing(null);
-          setMore(false);
-          setPage(0);
-          setKind(event.target.value as RecordKind);
+    <main dir="rtl" className="mx-auto w-full min-w-0 max-w-5xl space-y-5 p-4 sm:p-8">
+      <header className="space-y-3">
+        <Link href="/finance" className={financeSecondary}>الملخّص المالي</Link>
+        <h1 className="text-2xl font-bold text-blue-900 sm:text-3xl">المصروفات والفواتير</h1>
+      </header>
+
+      <section className={financePanel} aria-label="اختيار السجل">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div role="group" aria-label="نوع السجل" className="flex flex-wrap gap-2">
+            {([
+              ["expenses", "المصروفات"],
+              ["invoices", "فواتير العملاء"],
+            ] as const).map(([value, label]) => (
+              <button key={value} type="button" disabled={busy || loading}
+                aria-pressed={kind === value} onClick={() => { if (kind !== value) selectKind(value); }}
+                className={kind === value ? financePrimary : financeSecondary}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="flex w-full flex-wrap items-end gap-3 sm:w-auto">
+            {allowedBranches.length > 1 && <label className="min-w-0 grow text-sm font-medium">
+              الفرع
+              <select className={field} value={branch} disabled={busy || loading} onChange={event => {
+                setBranch(event.target.value);
+                setPage(0);
+                setMore(false);
+                setCreating(false);
+                setEditing(null);
+                setMessage("");
+              }}>
+                <option value="">كل الفروع المتاحة</option>
+                {allowedBranches.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+              </select>
+            </label>}
+            <button type="button" className={creating ? financeSecondary : financePrimary}
+              aria-expanded={creating} aria-controls="finance-entry-form" disabled={busy || loading}
+              onClick={() => {
+                setCreating(current => !current);
+                setEditing(null);
+                setMessage("");
+              }}>
+              {creating ? "إغلاق النموذج" : actionLabel}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {(message || busy) && <p className={financePanel} role="status">{busy ? "جارٍ حفظ التغيير…" : message}</p>}
+      {creating && <form id="finance-entry-form" key={kind} className={financePanel}
+        onSubmit={event => void save(event)} onInvalidCapture={event => {
+          const input = event.target as HTMLInputElement;
+          const label = input.closest("label")?.textContent?.trim() || input.name;
+          setMessage(`يرجى مراجعة خانة «${label}». ${input.validationMessage}`);
         }}>
-          <option value="expenses">مصروفات الفروع</option>
-          <option value="invoices">فواتير العملاء</option>
-        </select>
-      </label>
-      {message && <p role="status">{message}</p>}
-
-      <form key={kind} className={box}
-  onSubmit={event => void save(event)}
-  onInvalidCapture={event => {
-    const field = event.target as HTMLInputElement | HTMLTextAreaElement;
-    const label = field.closest("label")?.textContent?.trim() || field.name;
-    setMessage(`يرجى مراجعة خانة «${label}». ${field.validationMessage}`);
-  }}>
-        <h2 className="font-bold">{kind === "expenses" ? "إضافة مصروف" : "إضافة فاتورة عميل"}</h2>
-        {idInput("branch", "رقم الفرع", true)}
-        <label>التاريخ<input className={field} name="date" type="date" required /></label>
-        <label>المبلغ بالريال<input className={field} name="amount" type="number" min="0.01" step="0.01" required /></label>
-        {kind === "expenses" ? (
-          <>
-            <label>المورّد<input className={field} name="supplier" /></label>
-            <label>وصف المصروف<textarea className={field} name="description" required /></label>
-            {idInput("advance", "رقم العهدة المعتمدة (اختياري)")}
-          </>
-        ) : (
-          <>
-            <label>رقم الفاتورة<input className={field} name="invoice" required /></label>
-            <label>اسم العميل<input className={field} name="customer" required /></label>
-            <p>للربط، يُدخل رقم العقد أو رقم طلب الاختبار الخارجي.</p>
-            {idInput("contract", "رقم العقد (اختياري)")}
-            {idInput("request", "رقم طلب الاختبار الخارجي (اختياري)")}
-          </>
-        )}
-        <button type="submit" disabled={busy}
-  className="rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50">
-  {busy ? "جارٍ الحفظ..." : "حفظ السجل"}
-</button>
-<p role="status">{busy ? "جارٍ انتظار نتيجة الحفظ..." : message}</p>
-      </form>
-
-      <h2 className="font-bold">السجلات المتاحة للحساب</h2>
-      {(page > 0 || more) && <nav aria-label="صفحات السجلات" className="flex items-center gap-3">
-        <button type="button" className="rounded border px-3 py-2" disabled={loading || busy || page === 0}
-          onClick={() => { setEditing(null); setPage(page - 1); }}>السابق</button>
-        <span>صفحة {page + 1}</span>
-        <button type="button" className="rounded border px-3 py-2" disabled={loading || busy || !more}
-          onClick={() => { setEditing(null); setPage(page + 1); }}>التالي</button>
-      </nav>}
-      {loading ? <p role="status">جارٍ تحميل السجلات…</p> : kind === "expenses" ? expenses.map(row => (
-        <article className={box} key={row.id}>
-          <p>مصروف {row.id} · فرع {row.branch_id} · {row.expense_date}</p>
-          <p>{row.description} · {money.format(row.amount)}</p>
-          {adminActions({ kind: "expense", id: row.id, revision: row.record_revision, date: row.expense_date,
-            amount: row.amount, label: row.supplier_name, details: row.description })}
-          <Attachments kind="expenses" id={row.id} onError={setMessage} />
-        </article>
-      )) : invoices.map(row => (
-        <article className={box} key={row.id}>
-          <p>فاتورة {row.invoice_number} · فرع {row.branch_id} · {row.invoice_date}</p>
-          <p>{row.customer_name} · قيمة الفاتورة {money.format(Number(row.amount))}</p>
-          {balances[String(row.id)] && (
-            <dl className="grid grid-cols-2 gap-2 rounded bg-slate-50 p-3">
-              <div>
-                <dt>المدفوع</dt>
-                <dd className="font-semibold">{money.format(Number(balances[String(row.id)].paid_amount))}</dd>
-              </div>
-              <div>
-                <dt>المتبقي</dt>
-                <dd className="font-semibold">{money.format(Number(balances[String(row.id)].remaining_amount))}</dd>
-              </div>
-            </dl>
+        <fieldset disabled={busy} className="grid min-w-0 gap-4">
+          <legend className="mb-4 text-lg font-bold text-blue-900">{actionLabel}</legend>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {allowedBranches.length ? <label className="min-w-0">
+              الفرع
+              <select className={field} name="branch" defaultValue={defaultBranch} required>
+                {allowedBranches.length > 1 && <option value="">اختاري الفرع</option>}
+                {allowedBranches.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+              </select>
+            </label> : idInput("branch", "رقم الفرع", true)}
+            <label>التاريخ<input className={field} name="date" type="date" defaultValue={riyadhDate()} required /></label>
+            <label>المبلغ بالريال<input className={field} name="amount" type="number" min="0.01" step="0.01" required /></label>
+          </div>
+          {kind === "expenses" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label>وصف المصروف<textarea className={field} name="description" required /></label>
+              <label>المورّد (اختياري)<input className={field} name="supplier" /></label>
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label>رقم الفاتورة<input className={field} name="invoice" required /></label>
+              <label>اسم العميل<input className={field} name="customer" required /></label>
+            </div>
           )}
-          {adminActions({ kind: "invoice", id: row.id, revision: row.record_revision, date: row.invoice_date,
-            amount: row.amount, label: row.invoice_number, details: row.customer_name })}
-          <Attachments kind="invoices" id={row.id} onError={setMessage} />
-          <form className={box} onSubmit={event => void save(event, row.id)}>
-            <label>تاريخ الدفعة<input className={field} type="date" name="date" required /></label>
-            <label>مبلغ الدفعة<input className={field} type="number" name="amount" min="0.01" step="0.01" required /></label>
-            <button type="submit" disabled={busy}>تسجيل الدفعة</button>
-          </form>
-          {payments.filter(payment => payment.invoice_id === row.id).map(payment => (
-            <section key={payment.id} className="grid gap-2 rounded border p-3">
-              <p>دفعة مسجّلة · {payment.payment_date} · {money.format(payment.amount)}</p>
-              {adminActions({ kind: "payment", id: payment.id, revision: payment.record_revision,
-                date: payment.payment_date, amount: payment.amount })}
-            </section>
-          ))}
-        </article>
-      ))}
+          <details className="rounded-lg border border-slate-200 p-3">
+            <summary className="cursor-pointer font-medium">{kind === "expenses" ? "ربط بعهدة (اختياري)" : "ربط بعقد أو طلب فحص (اختياري)"}</summary>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {kind === "expenses" ? idInput("advance", "رقم العهدة المعتمدة") : <>
+                {idInput("contract", "رقم العقد")}
+                {idInput("request", "رقم طلب الفحص الخارجي")}
+              </>}
+            </div>
+          </details>
+          <div><button type="submit" className={financePrimary}>{busy ? "جارٍ الحفظ…" : "حفظ السجل"}</button></div>
+        </fieldset>
+      </form>}
+
+      <section className="space-y-3" aria-label={recordLabel}>
+        <h2 className="text-lg font-bold text-blue-900">{recordLabel}</h2>
+        {(page > 0 || more) && <nav aria-label="صفحات السجلات" className="flex flex-wrap items-center gap-3">
+          <button type="button" className={financeSecondary} disabled={loading || busy || page === 0}
+            onClick={() => { setEditing(null); setPage(page - 1); }}>السابق</button>
+          <span>صفحة {page + 1}</span>
+          <button type="button" className={financeSecondary} disabled={loading || busy || !more}
+            onClick={() => { setEditing(null); setPage(page + 1); }}>التالي</button>
+        </nav>}
+        {loading ? <p className={financePanel} role="status">جارٍ تحميل السجلات…</p>
+          : loadError ? <div className={financePanel}>
+            <p role="alert" className="mb-3">تعذّر تحميل السجلات. {loadError}</p>
+            <button type="button" className={financeSecondary} onClick={() => void load().catch(() => undefined)}>إعادة المحاولة</button>
+          </div>
+          : !records.length ? <p className={financePanel}>{kind === "expenses" ? "لا توجد مصروفات في هذا العرض." : "لا توجد فواتير في هذا العرض."}</p>
+          : kind === "expenses" ? expenses.map(row => (
+            <article className={`${financePanel} space-y-3`} key={row.id}>
+              <header className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="break-words font-semibold">{row.description}</h3>
+                  <p className="text-sm text-slate-600">{branchName(row.branch_id)} · {row.expense_date}{row.supplier_name ? ` · ${row.supplier_name}` : ""}</p>
+                </div>
+                <strong className="text-lg tabular-nums text-blue-900">{money.format(row.amount)}</strong>
+              </header>
+              {adminActions({ kind: "expense", id: row.id, revision: row.record_revision, date: row.expense_date,
+                amount: row.amount, label: row.supplier_name, details: row.description })}
+              <Attachments kind="expenses" id={row.id} onError={setMessage} />
+            </article>
+          )) : invoices.map(row => {
+            const balance = balances[String(row.id)];
+            const invoicePayments = payments.filter(payment => String(payment.invoice_id) === String(row.id));
+            const remaining = balance ? Number(balance.remaining_amount) : null;
+            return (
+              <article className={`${financePanel} space-y-3`} key={row.id}>
+                <header className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="break-words font-semibold">فاتورة {row.invoice_number} · {row.customer_name}</h3>
+                    <p className="text-sm text-slate-600">{branchName(row.branch_id)} · {row.invoice_date}</p>
+                  </div>
+                  <strong className="text-lg tabular-nums text-blue-900">{money.format(Number(row.amount))}</strong>
+                </header>
+                {balance && <dl className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3">
+                  <div><dt className="text-sm text-slate-600">المدفوع</dt><dd className="font-semibold tabular-nums">{money.format(Number(balance.paid_amount))}</dd></div>
+                  <div><dt className="text-sm text-slate-600">المتبقي</dt><dd className="font-semibold tabular-nums">{money.format(Number(remaining))}</dd></div>
+                </dl>}
+                <details className="rounded-lg border border-slate-200 p-3"
+                  open={editing?.kind === "payment" && invoicePayments.some(payment => payment.id === editing.id) ? true : undefined}>
+                  <summary className="cursor-pointer font-medium">الدفعات{remaining === 0 ? " · مدفوعة بالكامل" : ""}</summary>
+                  <div className="mt-3 grid gap-3">
+                    {remaining !== 0 && <form className={box} onSubmit={event => void save(event, row.id)}>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label>تاريخ الدفعة<input className={field} type="date" name="date" defaultValue={riyadhDate()} required /></label>
+                        <label>مبلغ الدفعة<input className={field} type="number" name="amount" min="0.01"
+                          max={remaining !== null && remaining > 0 ? remaining : undefined} step="0.01" required /></label>
+                      </div>
+                      <div><button type="submit" className={financePrimary} disabled={busy}>تسجيل الدفعة</button></div>
+                    </form>}
+                    {invoicePayments.length === 0 && <p className="text-sm text-slate-600">لا توجد دفعات مسجّلة.</p>}
+                    {invoicePayments.map(payment => (
+                      <section key={payment.id} className={box}>
+                        <p>{payment.payment_date} · {money.format(payment.amount)}</p>
+                        {adminActions({ kind: "payment", id: payment.id, revision: payment.record_revision,
+                          date: payment.payment_date, amount: payment.amount })}
+                      </section>
+                    ))}
+                  </div>
+                </details>
+                {adminActions({ kind: "invoice", id: row.id, revision: row.record_revision, date: row.invoice_date,
+                  amount: row.amount, label: row.invoice_number, details: row.customer_name })}
+                <Attachments kind="invoices" id={row.id} onError={setMessage} />
+              </article>
+            );
+          })}
+      </section>
     </main>
   );
 }
