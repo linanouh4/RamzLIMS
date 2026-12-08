@@ -5,6 +5,8 @@ import { useUiText } from "@/lib/uiText";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
+import { riyadhDate } from "../../finance/finance-ui";
+import { externalPaymentLabels, formatExternalAmount, loadExternalDirectPayments, loadExternalTestPayments, type ExternalPayment } from "@/lib/externalTestPayments";
 import { supabase } from "@/lib/supabase";
 import { deleteAssignedTask } from "@/lib/deleteAssignedTask";
 import { getSavedUser } from "@/lib/auth";
@@ -34,6 +36,10 @@ export default function ProjectDetailsPage() {
   const [samples, setSamples] = useState<any[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
   const [externalRequests, setExternalRequests] = useState<any[]>([]);
+  const [externalPayments, setExternalPayments] = useState<ExternalPayment[]>([]);
+  const [directPayments, setDirectPayments] = useState<Record<number, number>>({});
+  const [externalCollection, setExternalCollection] = useState<{ payment: ExternalPayment; directPaid: number } | null>(null);
+  const [collecting, setCollecting] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [savingRequest, setSavingRequest] = useState(false);
@@ -140,6 +146,7 @@ export default function ProjectDetailsPage() {
     userPermissions?.assignTask === true;
 
   const isLabManager = Number(currentUser?.id) === 1 && currentUser?.role === "admin";
+  const canRegisterPayment = isLabManager || userRole === "accountant" || userRole === "branch_manager";
 
   // =========================
   // EXTERNAL TEST REQUEST
@@ -468,6 +475,11 @@ export default function ProjectDetailsPage() {
 
   if (!isDrillingRequest && sampleQuantity && (!Number.isInteger(Number(sampleQuantity)) || Number(sampleQuantity) < 1)) {
     alert(ui("عدد العينات يجب أن يكون عددًا صحيحًا موجبًا."));
+    return;
+  }
+  const price = requestExtras.price_sar?.trim();
+  if (price && !/^(?:\d{1,9}(?:\.\d{1,2})?|\.\d{1,2})$/.test(price)) {
+    alert(ui("يرجى إدخال سعر إجمالي صالح بمنزلتين عشريتين كحد أقصى."));
     return;
   }
   if (requestEdit) {
@@ -1169,6 +1181,7 @@ async function loadProject() {
         requested_test,
         test_method,
         payment_method,
+        price_sar,
         status,
         technical_review_status,
         reviewed_by,
@@ -1207,6 +1220,50 @@ async function loadProject() {
     }
 
     setExternalRequests(data || []);
+    if (!data?.length) {
+      setExternalPayments([]);
+      setDirectPayments({});
+      return;
+    }
+    try {
+      const [payments, direct] = await Promise.all([
+        loadExternalTestPayments(null, Number(id)),
+        loadExternalDirectPayments(Number(id)),
+      ]);
+      const byRequest: Record<number, number> = {};
+      for (const entry of direct) {
+        byRequest[entry.request_id] = (byRequest[entry.request_id] ?? 0) + Math.round(Number(entry.amount) * 100);
+      }
+      setExternalPayments(payments);
+      setDirectPayments(byRequest);
+    } catch (error) {
+      setExternalPayments([]);
+      setDirectPayments({});
+      console.error("EXTERNAL PAYMENT STATUS ERROR:", error);
+    }
+  }
+
+  async function registerExternalPayment(payment: ExternalPayment, paid: boolean, directPaid: number, paymentDate: string | null) {
+    if (!canRegisterPayment || collecting) return;
+    if (!paid && !window.confirm(ui("إلغاء التحصيل المسجّل من طلب الفحص وإعادة حساب المديونية؟"))) return;
+    setCollecting(true);
+    try {
+      const { error } = await supabase.rpc("set_external_test_payment", {
+        p_request_id: payment.request_id,
+        p_paid: paid,
+        p_expected_price: payment.price_sar,
+        p_expected_direct_paid: directPaid / 100,
+        p_expected_remaining: payment.remaining_sar,
+        p_payment_date: paymentDate,
+      });
+      if (error) throw error;
+      setExternalCollection(null);
+      await loadExternalRequests();
+    } catch (error: any) {
+      alert(error?.message || ui("تعذّر تحديث حالة الدفع."));
+    } finally {
+      setCollecting(false);
+    }
   }
 
   // =========================
@@ -1761,6 +1818,24 @@ async function loadProject() {
                               {request.quantity ?? "-"}
                             </strong>
                           </p>
+
+                          <p>{ui("السعر الإجمالي بالريال")} <strong>{formatExternalAmount(request.price_sar)}</strong></p>
+                          {externalPayments.filter(payment => Number(payment.request_id) === Number(request.id)).map(payment => {
+                            const directPaid = directPayments[payment.request_id] ?? 0;
+                            return <div key={payment.request_id} className="space-y-2">
+                              <p>{ui("حالة الدفع")} <strong>{ui(externalPaymentLabels[payment.payment_status])}</strong></p>
+                              {canRegisterPayment && <div className="flex flex-wrap gap-2">
+                                {Number(payment.remaining_sar ?? 0) > 0 && request.status !== "Rejected" && (
+                                  <button type="button" disabled={collecting} className="rounded border bg-white px-3 py-2"
+                                    onClick={() => setExternalCollection({ payment, directPaid })}>{ui("تسجيل كمدفوع")}</button>
+                                )}
+                                {directPaid > 0 && <button type="button" disabled={collecting} className="rounded border bg-white px-3 py-2"
+                                  onClick={() => void registerExternalPayment(payment, false, directPaid, null)}>
+                                  {ui("إلغاء التحصيل المباشر")}
+                                </button>}
+                              </div>}
+                            </div>;
+                          })}
 
                           <p>
                             {ui("طريقة الاختبار:")}{" "}
@@ -2635,7 +2710,7 @@ async function loadProject() {
 )}</div></fieldset>
 {!requestEdit && <fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("المراجعة الفنية عند الاستلام")}</legend><div className="grid gap-3 sm:grid-cols-2"><div className="sm:col-span-2"><p className="mb-3 text-sm">{ui("يستكمل المدير الفني هذه البيانات ويوقّع المراجعة بعد حفظ الطلب.")}</p>
 <RequestFields fields={reviewFields} value={creationReview} onChange={setCreationReview} disabled={savingRequest || currentUser?.role !== "technical_manager"} /></div></div></fieldset>}
-<fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("تسليم النتائج والمسائل المالية")}</legend><div className="grid gap-3 sm:grid-cols-2"><div className="sm:col-span-2"><RequestFields fields={requestFields.filter(field => ["sample_code", "results_delivery_date", "results_delivery_method"].includes(field.key))} value={requestExtras} onChange={setRequestExtras} /></div><label>{ui("طريقة الدفع")}<select className="mt-1 block w-full rounded border p-2" value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value)}><option value="">{ui("يرجى الاختيار")}</option><option value="Cash">{ui("نقدي")}</option><option value="Check">{ui("شيك")}</option><option value="Bank Transfer">{ui("تحويل بنكي")}</option><option value="Account">{ui("على الحساب")}</option></select></label></div></fieldset>
+<fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("تسليم النتائج والمسائل المالية")}</legend><div className="grid gap-3 sm:grid-cols-2"><div className="sm:col-span-2"><RequestFields fields={requestFields.filter(field => ["sample_code", "results_delivery_date", "results_delivery_method", "price_sar"].includes(field.key))} value={requestExtras} onChange={setRequestExtras} /></div><label>{ui("طريقة الدفع")}<select className="mt-1 block w-full rounded border p-2" value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value)}><option value="">{ui("يرجى الاختيار")}</option><option value="Cash">{ui("نقدي")}</option><option value="Check">{ui("شيك")}</option><option value="Bank Transfer">{ui("تحويل بنكي")}</option><option value="Account">{ui("على الحساب")}</option></select></label></div></fieldset>
 <fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("موافقة العميل وقرار مدير المختبر")}</legend><div className="grid gap-3 sm:grid-cols-2"><p>{ui("موافقة العميل أو ممثله المخوّل")}<br/><small>{ui("توقيع من الرابط، أو توثيق موافقة واتساب/بريد أو أمر شراء بعد حفظ الطلب.")}</small></p><p>{ui("قرار مدير المختبر")}<br/><small>{ui("مقبول للتنفيذ / مرفوض / معلق حتى استكمال البيانات.")}</small></p></div></fieldset>
             {/* BUTTONS */}
 
@@ -2669,6 +2744,31 @@ async function loadProject() {
 
       )}
 
+
+      {externalCollection && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          role="dialog" aria-modal="true" aria-labelledby="external-collection-title">
+          <form className="w-full max-w-sm space-y-4 rounded-xl bg-white p-5" onSubmit={event => {
+            event.preventDefault();
+            const values = new FormData(event.currentTarget);
+            void registerExternalPayment(externalCollection.payment, true, externalCollection.directPaid, String(values.get("receivedOn")));
+          }}>
+            <h2 id="external-collection-title" className="text-lg font-bold">{ui("تسجيل تحصيل طلب الفحص")}</h2>
+            <p><bdi>{externalCollection.payment.request_no}</bdi> · {formatExternalAmount(externalCollection.payment.remaining_sar)}</p>
+            <label className="block">{ui("تاريخ التحصيل")}
+              <input className="mt-1 block w-full rounded border p-2" name="receivedOn" type="date" required
+                defaultValue={riyadhDate()} max={riyadhDate()} disabled={collecting} />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button type="submit" className="rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50" disabled={collecting}>
+                {ui("تأكيد التحصيل")}
+              </button>
+              <button type="button" className="rounded border px-4 py-2" disabled={collecting}
+                onClick={() => setExternalCollection(null)}>{ui("إلغاء")}</button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {reviewRequest && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="review-title">

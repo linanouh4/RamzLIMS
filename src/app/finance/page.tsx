@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import BackButton from "@/components/BackButton";
 import ExcelDownload from "@/components/ExcelDownload";
-import { excelNumber } from "@/lib/excelExport";
+import { excelDay, excelNumber } from "@/lib/excelExport";
+import { externalPaymentLabels, formatExternalAmount, loadExternalTestPayments, type ExternalPayment } from "@/lib/externalTestPayments";
 import { supabase } from "@/lib/supabase";
 import { financeField, financePanel, financePrimary, money, riyadhDate, useFinanceBranches } from "./finance-ui";
 
@@ -14,7 +15,8 @@ const groups = [
     title: "الفواتير والتحصيل والمصروفات",
     metrics: [
       ["customer_invoice_total", "فواتير العملاء الصادرة", true],
-      ["customer_collected_in_month", "دفعات العملاء المحصّلة خلال الشهر", true],
+      ["customer_collected_in_month", "إجمالي التحصيل خلال الشهر", true],
+      ["external_direct_collected", "التحصيل المباشر لطلبات الفحص", true],
       ["expense_total", "إجمالي المصروفات", true],
     ],
   },
@@ -35,8 +37,9 @@ const groups = [
       ["external_request_count", "عدد طلبات الفحص الخارجي", false],
       ["external_paid_count", "طلبات مدفوعة بالكامل", false],
       ["external_partial_count", "طلبات مدفوعة جزئيًا", false],
-      ["external_unpaid_count", "طلبات مفوترة وغير مدفوعة", false],
+      ["external_unpaid_count", "طلبات غير مدفوعة", false],
       ["external_uninvoiced_count", "طلبات بلا فاتورة", false],
+      ["external_priced_total", "إجمالي أسعار الطلبات المسعّرة", true],
       ["external_billed_total", "قيمة فواتير طلبات الشهر", true],
       ["external_paid_total", "المحصّل لطلبات الشهر حتى نهايته", true],
       ["external_balance", "المتبقي على طلبات الشهر بنهايته", true],
@@ -49,7 +52,7 @@ type SummaryRow = { branch_id: number | string } & Record<MetricKey, number | st
 
 const cards = [
   ["customer_invoice_total", "الفواتير الصادرة", "فواتير العملاء المسجّلة خلال الشهر"],
-  ["customer_collected_in_month", "الدفعات المحصّلة", "الدفعات المسجّلة خلال الشهر"],
+  ["customer_collected_in_month", "الدفعات المحصّلة", "دفعات الفواتير والتحصيل المباشر خلال الشهر"],
   ["expense_total", "المصروفات", "المصروفات المسجّلة خلال الشهر"],
   ["external_balance", "المتبقي من طلبات الفحص", "طلبات الشهر حتى نهايته"],
 ] as const;
@@ -61,6 +64,8 @@ function FinanceSummary() {
   const [branch, setBranch] = useState("");
   const [rows, setRows] = useState<SummaryRow[] | null>(null);
   const [error, setError] = useState(false);
+  const [payments, setPayments] = useState<ExternalPayment[]>([]);
+  const [paymentFilter, setPaymentFilter] = useState("");
   const { branchName } = useFinanceBranches();
 
   useEffect(() => {
@@ -69,12 +74,41 @@ function FinanceSummary() {
 
     async function load() {
       try {
-        const { data, error } = await supabase.rpc("finance_monthly_summary", {
-          p_month: `${month}-01`,
-        });
-        if (error) throw error;
+        const [result, external, direct] = await Promise.all([
+          supabase.rpc("finance_monthly_summary", { p_month: `${month}-01` }),
+          loadExternalTestPayments(`${month}-01`),
+          supabase.rpc("external_test_direct_collections", { p_month: `${month}-01` }),
+        ]);
+        if (result.error || direct.error) throw result.error ?? direct.error;
         if (active) {
-          const nextRows = (data ?? []) as SummaryRow[];
+          const externalByBranch = new Map<string, ExternalPayment[]>();
+          for (const item of external) {
+            const key = String(item.branch_id);
+            const entries = externalByBranch.get(key) ?? [];
+            entries.push(item);
+            externalByBranch.set(key, entries);
+          }
+          const directByBranch = new Map<string, number>(
+            (direct.data ?? []).map((row: { branch_id: number | string; amount: number | string }) => [String(row.branch_id), Number(row.amount)])
+          );
+          const nextRows = ((result.data ?? []) as SummaryRow[]).map(row => {
+            const requests = externalByBranch.get(String(row.branch_id)) ?? [];
+            const sum = (field: "price_sar" | "remaining_sar" | "paid_sar") =>
+              requests.reduce((total, request) => total + Math.round(Number(request[field] ?? 0) * 100), 0) / 100;
+            return {
+              ...row,
+              customer_collected_in_month: (Math.round(Number(row.customer_collected_in_month) * 100)
+                + Math.round((directByBranch.get(String(row.branch_id)) ?? 0) * 100)) / 100,
+              external_direct_collected: directByBranch.get(String(row.branch_id)) ?? 0,
+              external_paid_total: sum("paid_sar"),
+              external_priced_total: sum("price_sar"),
+              external_balance: sum("remaining_sar"),
+              external_paid_count: requests.filter(request => request.payment_status === "paid").length,
+              external_partial_count: requests.filter(request => request.payment_status === "partial").length,
+              external_unpaid_count: requests.filter(request => request.payment_status === "unpaid").length,
+            };
+          });
+          setPayments(external);
           setRows(nextRows);
           setBranch(previous => nextRows.some(row => String(row.branch_id) === previous) ? previous : "");
         }
@@ -89,12 +123,16 @@ function FinanceSummary() {
 
   const visible = rows?.filter(row => !branch || String(row.branch_id) === branch) ?? [];
 
+  const visiblePayments = payments.filter(item =>
+    (!branch || String(item.branch_id) === branch) && (!paymentFilter || item.payment_status === paymentFilter));
+  const paymentHeaders = ["رقم الطلب", "معرّف ربط الفاتورة", "الفرع", "العميل", "تاريخ الطلب", "السعر الإجمالي", "المفوَّتر", "المدفوع", "المتبقي", "حالة الدفع"];
+
   function total(key: MetricKey) {
     return visible.reduce((sum, row) => sum + Number(row[key]), 0);
   }
 
   function summarySheets() {
-    return groups.map(group => ({
+    const sheets = groups.map(group => ({
       name: group.title,
       headers: [`البند · ${month}`, ...visible.map(row => branchName(row.branch_id)),
         ...(visible.length > 1 ? ["الإجمالي"] : [])],
@@ -104,6 +142,15 @@ function FinanceSummary() {
         ...(visible.length > 1 ? [total(key)] : []),
       ]),
     }));
+    return [...sheets, {
+      name: "سداد طلبات الفحص",
+      headers: paymentHeaders,
+      rows: visiblePayments.map(item => [
+        item.request_no, String(item.request_id), branchName(item.branch_id), item.customer_name, excelDay(item.request_date),
+        excelNumber(item.price_sar), excelNumber(item.billed_sar), excelNumber(item.paid_sar),
+        excelNumber(item.remaining_sar), externalPaymentLabels[item.payment_status],
+      ]),
+    }];
   }
 
   return (
@@ -126,6 +173,7 @@ function FinanceSummary() {
           الشهر
           <input type="month" className={financeField} value={month} onChange={event => {
             setRows(null);
+            setPayments([]);
             setError(false);
             setMonth(event.target.value);
           }} />
@@ -157,6 +205,31 @@ function FinanceSummary() {
             </article>
           ))}
         </section>
+
+        <details className={financePanel}>
+          <summary className="cursor-pointer font-semibold">حالة دفع طلبات الفحص الخارجي</summary>
+          <label className="mt-3 block max-w-xs">حالة الدفع
+            <select className={financeField} value={paymentFilter} onChange={event => setPaymentFilter(event.target.value)}>
+              <option value="">جميع الحالات</option>
+              {Object.entries(externalPaymentLabels).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          </label>
+          {visiblePayments.length === 0 ? <p className="mt-3">لا توجد طلبات ضمن الفلاتر المختارة.</p> :
+            <div className="mt-3 overflow-x-auto" role="region" tabIndex={0} aria-label="سداد طلبات الفحص الخارجي">
+              <table className="w-full border-collapse text-sm">
+                <thead className="bg-slate-100"><tr>{paymentHeaders.map(label =>
+                  <th key={label} scope="col" className="whitespace-nowrap p-2 text-start">{label}</th>)}</tr></thead>
+                <tbody>{visiblePayments.map(item => <tr key={item.request_id} className="border-b border-slate-200 [&>td]:p-2">
+                  <td><bdi>{item.request_no}</bdi></td><td>{item.request_id}</td><td>{branchName(item.branch_id)}</td><td>{item.customer_name}</td>
+                  <td><bdi>{item.request_date}</bdi></td><td>{formatExternalAmount(item.price_sar)}</td>
+                  <td>{formatExternalAmount(item.billed_sar)}</td><td>{formatExternalAmount(item.paid_sar)}</td>
+                  <td>{formatExternalAmount(item.remaining_sar)}</td><td>{externalPaymentLabels[item.payment_status]}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>}
+        </details>
 
         <section className="space-y-3" aria-label="التفاصيل حسب الفرع">
           <h2 className="text-lg font-bold text-blue-900">التفاصيل حسب الفرع</h2>

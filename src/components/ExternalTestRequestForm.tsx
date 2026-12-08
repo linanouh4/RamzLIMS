@@ -1,10 +1,12 @@
 "use client";
 
 import { useUiText } from "@/lib/uiText";
+import { formatExternalAmount } from "@/lib/externalTestPayments";
 export type RequestDraft = Record<string, string>;
-type Field = { key: string; label: string; type?: "date" | "boolean" | "textarea"; options?: readonly string[] };
+type Field = { key: string; label: string; type?: "date" | "boolean" | "textarea" | "number"; options?: readonly string[] };
 
 export const requestFields: Field[] = [
+  { key: "price_sar", label: "السعر الإجمالي بالريال", type: "number" },
   { key: "sample_type", label: "نوع العينات / Sample type" },
   { key: "sample_quantity_or_weight", label: "كمية العينة أو وزنها مع الوحدة" },
   { key: "sample_receiving_date", label: "تاريخ الاختبار أو استلام العينات", type: "date" },
@@ -38,6 +40,7 @@ export function toDraft(record: Record<string, any>, fields: Field[]): RequestDr
 export function toPayload(draft: RequestDraft, fields: Field[]) {
   return Object.fromEntries(fields.map(field => [field.key,
     field.type === "boolean" ? (draft[field.key] === "" || draft[field.key] == null ? null : draft[field.key] === "true")
+      : field.type === "number" && draft[field.key]?.trim() ? Number(draft[field.key])
       : draft[field.key]?.trim() || null
   ]));
 }
@@ -74,7 +77,8 @@ export function RequestFields({ fields, value, onChange, disabled = false }: {
               field.options?.map(option => <option key={option} value={option}>{ui(option)}</option>)}
           </select> : field.type === "textarea" ?
           <textarea rows={3} value={value[field.key] ?? ""} disabled={disabled} onChange={event => update(event.target.value)} className={inputClass} /> :
-          <input type={field.type || "text"} value={value[field.key] ?? ""} disabled={disabled} onChange={event => update(event.target.value)} className={inputClass} />}
+          <input type={field.type || "text"}
+            {...(field.type === "number" ? { min: 0, max: 999999999.99, step: "0.01" } : {})} value={value[field.key] ?? ""} disabled={disabled} onChange={event => update(event.target.value)} className={inputClass} />}
       </label>;
     })}
   </div>;
@@ -145,6 +149,7 @@ export default function ExternalTestRequestForm({ request, projectName }: {
       ["طريقة الاختبار المستخدمة", request.test_method],
       ["تاريخ تسليم النتائج أو التقرير", request.results_delivery_date],
       ["طريقة تسليم النتائج", request.results_delivery_method],
+      ["السعر الإجمالي بالريال", formatExternalAmount(request.price_sar)],
       ["المسائل المالية", ({ Cash: "نقدي", Check: "شيك", "Bank Transfer": "تحويل بنكي", Account: "على الحساب" } as Record<string,string>)[request.payment_method] || request.payment_method],
       ["قرار مدير المختبر", request.execution_decision],
       ["مرجع الموافقة الموثقة أو أمر الشراء", request.customer_approval_evidence],
