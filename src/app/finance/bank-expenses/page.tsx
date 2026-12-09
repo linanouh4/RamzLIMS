@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import BackButton from "@/components/BackButton";
+import ExcelDownload from "@/components/ExcelDownload";
+import { allExcelRows, excelDay, excelNumber } from "@/lib/excelExport";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { canManagePrivateFinance, getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
@@ -18,8 +20,17 @@ type BankExpense = {
   record_revision: number;
 };
 
+type BankExpenseList = { rows: BankExpense[]; total: number };
 type Editor = { id: string; expense?: BankExpense };
 const pageSize = 30;
+
+async function loadExpenses(month: string, branch: string, offset: number) {
+  const { data, error } = await supabase.rpc("list_branch_bank_expenses", {
+    p_month: `${month}-01`, p_branch_id: branch ? Number(branch) : null, p_offset: offset,
+  });
+  if (error) throw error;
+  return data as BankExpenseList;
+}
 
 function BankExpenseLedger() {
   const { branches, branchName } = useFinanceBranches();
@@ -27,7 +38,7 @@ function BankExpenseLedger() {
   const [branch, setBranch] = useState("");
   const [page, setPage] = useState(0);
   const [refresh, setRefresh] = useState(0);
-  const [list, setList] = useState<{ rows: BankExpense[]; total: number } | null>(null);
+  const [list, setList] = useState<BankExpenseList | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [busy, setBusy] = useState(false);
@@ -35,15 +46,30 @@ function BankExpenseLedger() {
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
 
+  async function expenseSheets() {
+    let total = 0;
+    const rows = await allExcelRows<BankExpense>(async offset => {
+      const result = await loadExpenses(month, branch, offset);
+      if (offset === 0) total = result.total;
+      return { data: result.rows.slice(0, pageSize), error: null };
+    });
+    return [{
+      name: "المصاريف البنكية",
+      headers: ["الفرع", "تاريخ الدفع", "المستفيد", "البيان", "مرجع العملية", "المبلغ (ر.س)"],
+      rows: [
+        ...rows.map(expense => [branchName(expense.branch_id), excelDay(expense.expense_date),
+          expense.beneficiary, expense.description, expense.bank_reference, excelNumber(expense.amount)]),
+        ["الإجمالي", null, null, null, null, excelNumber(total)],
+      ],
+    }];
+  }
+
   useEffect(() => {
     let active = true;
     async function load() {
       try {
-        const { data, error } = await supabase.rpc("list_branch_bank_expenses", {
-          p_month: `${month}-01`, p_branch_id: branch ? Number(branch) : null, p_offset: page * pageSize,
-        });
-        if (error) throw error;
-        if (active) setList(data as { rows: BankExpense[]; total: number });
+        const result = await loadExpenses(month, branch, page * pageSize);
+        if (active) setList(result);
       } catch {
         if (active) setLoadError(true);
       }
@@ -137,9 +163,13 @@ function BankExpenseLedger() {
           <BackButton href="/finance" />
           <h1 className="text-2xl font-bold text-blue-900">مصاريف الحساب البنكي</h1>
         </div>
-        {!editor && <button type="button" className={financePrimary} onClick={() => openEditor()} disabled={busy}>
-          تسجيل مصروف بنكي
-        </button>}
+        <div className="flex flex-wrap items-center gap-2">
+          <ExcelDownload file={`bank-expenses-${month}`} sheets={expenseSheets}
+            disabled={busy || !list} label="تنزيل المصاريف البنكية Excel" />
+          {!editor && <button type="button" className={financePrimary} onClick={() => openEditor()} disabled={busy}>
+            تسجيل مصروف بنكي
+          </button>}
+        </div>
       </header>
 
       {status && <p role="status" className="text-green-800">{status}</p>}

@@ -19,6 +19,8 @@ const groups = [
       ["customer_collected_in_month", "إجمالي التحصيل خلال الشهر", true],
       ["external_direct_collected", "التحصيل المباشر لطلبات الفحص", true],
       ["expense_total", "إجمالي المصروفات", true],
+      ["bank_expense_total", "منها مصاريف الحساب البنكي", true],
+      ["qurayyat_custody_expense_total", "منها مصاريف عهدة القريات", true],
     ],
   },
   {
@@ -50,6 +52,7 @@ const groups = [
 
 type MetricKey = (typeof groups)[number]["metrics"][number][0];
 type SummaryRow = { branch_id: number | string } & Record<MetricKey, number | string>;
+type ExpenseTotals = Pick<SummaryRow, "branch_id" | "expense_total" | "bank_expense_total" | "qurayyat_custody_expense_total">;
 
 const cards = [
   ["customer_invoice_total", "الفواتير الصادرة", "فواتير العملاء المسجّلة خلال الشهر"],
@@ -69,6 +72,11 @@ function FinanceSummary() {
   const [payments, setPayments] = useState<ExternalPayment[]>([]);
   const [paymentFilter, setPaymentFilter] = useState("");
   const { branchName } = useFinanceBranches();
+  const reportGroups = groups.map(group => ({
+    title: group.title,
+    metrics: group.metrics.filter(([key]) =>
+      canManageCustody || (key !== "bank_expense_total" && key !== "qurayyat_custody_expense_total")),
+  }));
 
   useEffect(() => {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return;
@@ -76,12 +84,13 @@ function FinanceSummary() {
 
     async function load() {
       try {
-        const [result, external, direct] = await Promise.all([
+        const [result, external, direct, expenses] = await Promise.all([
           supabase.rpc("finance_monthly_summary", { p_month: `${month}-01` }),
           loadExternalTestPayments(`${month}-01`),
           supabase.rpc("external_test_direct_collections", { p_month: `${month}-01` }),
+          canManageCustody ? supabase.rpc("finance_monthly_expense_totals", { p_month: `${month}-01` }) : null,
         ]);
-        if (result.error || direct.error) throw result.error ?? direct.error;
+        if (result.error || direct.error || expenses?.error) throw result.error ?? direct.error ?? expenses?.error;
         if (active) {
           const externalByBranch = new Map<string, ExternalPayment[]>();
           for (const item of external) {
@@ -93,12 +102,25 @@ function FinanceSummary() {
           const directByBranch = new Map<string, number>(
             (direct.data ?? []).map((row: { branch_id: number | string; amount: number | string }) => [String(row.branch_id), Number(row.amount)])
           );
-          const nextRows = ((result.data ?? []) as SummaryRow[]).map(row => {
+          const expensesByBranch = new Map(((expenses?.data ?? []) as ExpenseTotals[])
+            .map(row => [String(row.branch_id), row]));
+          const monthlyRows = new Map(((result.data ?? []) as SummaryRow[])
+            .map(row => [String(row.branch_id), row]));
+          const emptyMetrics = Object.fromEntries(groups.flatMap(group =>
+            group.metrics.map(([key]) => [key, 0]))) as Record<MetricKey, number>;
+          for (const [key, row] of expensesByBranch) {
+            if (!monthlyRows.has(key)) monthlyRows.set(key, { ...emptyMetrics, branch_id: row.branch_id });
+          }
+          const nextRows = Array.from(monthlyRows.values(), row => {
             const requests = externalByBranch.get(String(row.branch_id)) ?? [];
             const sum = (field: "price_sar" | "remaining_sar" | "paid_sar") =>
               requests.reduce((total, request) => total + Math.round(Number(request[field] ?? 0) * 100), 0) / 100;
+            const totals = expensesByBranch.get(String(row.branch_id));
             return {
               ...row,
+              expense_total: canManageCustody ? totals?.expense_total ?? 0 : row.expense_total,
+              bank_expense_total: totals?.bank_expense_total ?? 0,
+              qurayyat_custody_expense_total: totals?.qurayyat_custody_expense_total ?? 0,
               customer_collected_in_month: (Math.round(Number(row.customer_collected_in_month) * 100)
                 + Math.round((directByBranch.get(String(row.branch_id)) ?? 0) * 100)) / 100,
               external_direct_collected: directByBranch.get(String(row.branch_id)) ?? 0,
@@ -121,7 +143,7 @@ function FinanceSummary() {
 
     void load();
     return () => { active = false; };
-  }, [month]);
+  }, [month, canManageCustody]);
 
   const visible = rows?.filter(row => !branch || String(row.branch_id) === branch) ?? [];
 
@@ -134,7 +156,7 @@ function FinanceSummary() {
   }
 
   function summarySheets() {
-    const sheets = groups.map(group => ({
+    const sheets = reportGroups.map(group => ({
       name: group.title,
       headers: [`البند · ${month}`, ...visible.map(row => branchName(row.branch_id)),
         ...(visible.length > 1 ? ["الإجمالي"] : [])],
@@ -237,7 +259,7 @@ function FinanceSummary() {
 
         <section className="space-y-3" aria-label="التفاصيل حسب الفرع">
           <h2 className="text-lg font-bold text-blue-900">التفاصيل حسب الفرع</h2>
-          {groups.map(group => (
+          {reportGroups.map(group => (
             <details key={group.title} className={financePanel}>
               <summary className="cursor-pointer font-semibold">{group.title}</summary>
               <div className="mt-4 overflow-x-auto" role="region" aria-label={group.title} tabIndex={0}>

@@ -12,6 +12,7 @@ import { deleteAssignedTask } from "@/lib/deleteAssignedTask";
 import { getSavedUser } from "@/lib/auth";
 import ExternalTestRequestForm, { RequestFields, requestFields, reviewFields, approvalFields, toDraft, toPayload, validateReview, printExternalForm, type RequestDraft } from "@/components/ExternalTestRequestForm";
 import { permissions } from "@/lib/permissions";
+import { drillingService, externalTestOptions, otherTest, sampleCategories, type ExternalCatalogTest } from "@/lib/externalTestOptions";
 
 type TaskEdit = {
   id: number;
@@ -166,14 +167,17 @@ export default function ProjectDetailsPage() {
   const [sampleKind, setSampleKind] = useState("");
   const [sampleQuantity, setSampleQuantity] = useState("");
   const [requestedTest, setRequestedTest] = useState("");
-  const drillingService = "جسات تربة";
-  const isDrillingRequest = requestedTest === drillingService;
+  const [customRequestedTest, setCustomRequestedTest] = useState(false);
+  const requestBranch = Number(project?.branch_id);
+  const canSelectDrilling = [2, 3].includes(requestBranch) && (!sampleKind || sampleKind === "تربة");
+  const isDrillingRequest = !customRequestedTest && requestedTest === drillingService;
 
-  const [externalTests, setExternalTests] = useState<string[]>([]);
+  const [externalTests, setExternalTests] = useState<ExternalCatalogTest[]>([]);
   const [externalTestsMessage, setExternalTestsMessage] = useState("");
+  const availableExternalTests = externalTestOptions(sampleKind, externalTests);
 
   useEffect(() => {
-    if (!showRequestModal) return;
+    if (!showRequestModal || !Number.isSafeInteger(requestBranch) || requestBranch <= 0) return;
 
     let active = true;
     setExternalTests([]);
@@ -183,24 +187,22 @@ export default function ProjectDetailsPage() {
       try {
         const { data, error } = await supabase
           .from("tests")
-          .select("test_name")
+          .select("test_name,category")
+          .or(`branch_id.is.null,branch_id.eq.${requestBranch}`)
           .order("test_name");
 
         if (!active) return;
         if (error) throw error;
 
-        const names = [...new Set((data ?? []).map(
-          row => String(row.test_name ?? "").trim()
-        ).filter(Boolean))];
-        setExternalTests(names);
-        setExternalTestsMessage(names.length ? "" : "لا توجد اختبارات متاحة في دليل الفحوصات.");
+        setExternalTests(data ?? []);
+        setExternalTestsMessage("");
       } catch {
         if (active) setExternalTestsMessage("تعذّر تحميل الاختبارات. يرجى إغلاق النموذج وفتحه مجددًا.");
       }
     })();
 
     return () => { active = false; };
-  }, [showRequestModal]);
+  }, [showRequestModal, requestBranch]);
   const [testMethod, setTestMethod] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("");
   const [requestExtras, setRequestExtras] = useState<RequestDraft>({});
@@ -428,6 +430,7 @@ export default function ProjectDetailsPage() {
     setSampleKind(request.sample_kind ?? "");
     setSampleQuantity(String(request.quantity ?? ""));
     setRequestedTest(request.requested_test ?? "");
+    setCustomRequestedTest(false);
     setTestMethod(request.test_method ?? "");
     setPaymentMethod(request.payment_method ?? "");
     setRequestExtras(toDraft(request, requestFields));
@@ -465,6 +468,11 @@ export default function ProjectDetailsPage() {
 
   if (!requestedTest.trim()) {
     alert(ui("الرجاء إدخال الاختبار المطلوب"));
+    return;
+  }
+
+  if (!isDrillingRequest && requestedTest.trim() === drillingService) {
+    alert(ui("اختاري جسات تربة من قائمة الخدمات إذا كانت متاحة لهذا الفرع."));
     return;
   }
 
@@ -654,7 +662,7 @@ export default function ProjectDetailsPage() {
           quantity: !isDrillingRequest && sampleQuantity ? Number(sampleQuantity)
             : null,
 
-          requested_test: requestedTest,
+          requested_test: requestedTest.trim(),
 
           test_method: isDrillingRequest ? null : testMethod || null,
 
@@ -768,6 +776,7 @@ export default function ProjectDetailsPage() {
     setSampleKind("");
     setSampleQuantity("");
     setRequestedTest("");
+    setCustomRequestedTest(false);
     setTestMethod("");
     setPaymentMethod("");
     setRequestExtras({});
@@ -2653,31 +2662,41 @@ async function loadProject() {
 <fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("العينات والفحص المطلوب")}</legend><div className="grid gap-3 sm:grid-cols-2">{!isDrillingRequest && (
   <>
     <div className="sm:col-span-2"><RequestFields fields={requestFields.filter(field => ["sample_receiving_date"].includes(field.key))} value={requestExtras} onChange={setRequestExtras} /></div><label>{ui("فئة العينات / Sample kind *")}<select className="mt-1 block w-full rounded border p-2" required
-  value={["تربة", "خرسانة", "أسفلت", "ركام", "مواد بناء"].includes(sampleKind) ? sampleKind : sampleKind ? "__other__" : ""}
-  onChange={e => setSampleKind(e.target.value === "__other__" ? "أخرى" : e.target.value)}>
+  value={sampleCategories.includes(sampleKind) ? sampleKind : sampleKind ? "__other__" : ""}
+  onChange={e => {
+    setSampleKind(e.target.value === "__other__" ? "أخرى" : e.target.value);
+    setRequestedTest("");
+    setCustomRequestedTest(false);
+    setTestMethod("");
+  }}>
   <option value="">اختيار فئة العينات</option>
-  {["تربة", "خرسانة", "أسفلت", "ركام", "مواد بناء"].map(value => <option key={value}>{value}</option>)}
+  {sampleCategories.map(value => <option key={value}>{value}</option>)}
   <option value="__other__">أخرى</option>
 </select>
-{sampleKind && !["تربة", "خرسانة", "أسفلت", "ركام", "مواد بناء"].includes(sampleKind) &&
+{sampleKind && !sampleCategories.includes(sampleKind) &&
   <input className="mt-1 block w-full rounded border p-2" aria-label="تحديد فئة العينات"
     value={sampleKind} onChange={e => setSampleKind(e.target.value || "أخرى")} />}</label>
 <label>{ui("عدد العينات")}<input className="mt-1 block w-full rounded border p-2" type="number" value={sampleQuantity} onChange={e => setSampleQuantity(e.target.value)} /></label>
 
   </>
 )}<label>{ui("الخدمة أو الاختبار المطلوب *")}<select required className="mt-1 block w-full rounded border p-2"
-  value={requestedTest} onChange={e => setRequestedTest(e.target.value)}>
-  <option value="" disabled>{ui("اختيار الخدمة أو الاختبار")}</option>
-  {[2, 3].includes(Number(project.branch_id)) && (
-    <option value={drillingService}>جسات تربة / Soil drilling</option>
-  )}
-  {requestedTest && !isDrillingRequest && !externalTests.includes(requestedTest) && (
+  value={customRequestedTest ? otherTest : requestedTest} onChange={e => {
+    const choice = e.target.value;
+    setCustomRequestedTest(choice === otherTest);
+    setRequestedTest(choice === otherTest ? "" : choice);
+    setTestMethod("");
+    if (choice === drillingService) setSampleKind("تربة");
+  }}>
+  <option value="" disabled>{ui(sampleKind ? "اختيار الخدمة أو الاختبار" : "اختاري فئة العينات أولًا")}</option>
+  {(canSelectDrilling || isDrillingRequest) && <option value={drillingService}>جسات تربة / Soil drilling</option>}
+  {requestedTest && !customRequestedTest && !isDrillingRequest && !availableExternalTests.includes(requestedTest) && (
     <option value={requestedTest}>{requestedTest}</option>
   )}
-  {externalTests.filter(name => name !== drillingService).map(name => (
-    <option key={name} value={name}>{name}</option>
-  ))}
+  {availableExternalTests.map(name => <option key={name} value={name}>{name}</option>)}
+  {sampleKind && <option value={otherTest}>{ui("اختبار آخر")}</option>}
 </select>
+{customRequestedTest && <input className="mt-1 block w-full rounded border p-2" required
+  aria-label={ui("اسم الاختبار المطلوب")} value={requestedTest} onChange={e => setRequestedTest(e.target.value)} />}
 {externalTestsMessage && <small className="block">{ui(externalTestsMessage)}</small>}
 </label>
 {!isDrillingRequest && (

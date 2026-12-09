@@ -1,0 +1,45 @@
+import { quotationTests } from "@/app/quotations/quotationTestCatalog";
+
+export const sampleCategories = ["تربة", "خرسانة", "أسفلت", "ركام", "مواد بناء"];
+export const drillingService = "جسات تربة";
+export const otherTest = "__other_test__";
+
+export type ExternalCatalogTest = { test_name: string | null; category: string | null };
+
+function normalize(value: string) {
+  return value.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه")
+    .replace(/[\u064b-\u065fـ]/g, "").replace(/\s+/g, " ").trim();
+}
+
+function inferCategory(value: string) {
+  const label = normalize(value);
+  if (/اسفلت|asphalt|مارشال|marshall/.test(label)) return "أسفلت";
+  if (/ركام|aggregate/.test(label)) return "ركام";
+  if (/مواد (?:ال)?بناء|building materials?|انترلوك|بردروات|حديد التسليح|interlock|rebar/.test(label)) return "مواد بناء";
+  if (/خرسان|concrete/.test(label)) return "خرسانة";
+  if (/تربه|soil|دمك|compaction|ساندكون|sand cone|بروكتور|proctor/.test(label)) return "تربة";
+  return null;
+}
+
+export function externalTestOptions(sampleKind: string, catalog: ExternalCatalogTest[]) {
+  const selected = normalize(sampleKind);
+  if (!selected) return [];
+
+  const tests = catalog.filter(row => {
+    const category = normalize(row.category ?? "");
+    return (Boolean(category) && category === selected)
+      || (inferCategory(category) ?? inferCategory(row.test_name ?? "")) === sampleKind;
+  }).map(row => row.test_name ?? "");
+
+  const shared = quotationTests
+    .filter(test => inferCategory(test.name) === sampleKind)
+    .map(test => test.name);
+
+  const seen = new Set<string>();
+  return [...tests, ...shared].map(name => name.trim()).filter(name => {
+    const key = normalize(name);
+    if (!key || /جسات|soil drilling/.test(key) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}

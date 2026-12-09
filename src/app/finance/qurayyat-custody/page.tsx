@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import BackButton from "@/components/BackButton";
+import ExcelDownload from "@/components/ExcelDownload";
+import { allExcelRows, excelDay, excelNumber } from "@/lib/excelExport";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
@@ -75,6 +77,31 @@ function CustodyLedger() {
   const editedEmployee = data?.employees.find(row => row.id === editing?.employee_id);
   const formKind = editing?.kind ?? kind;
   const showMeals = formKind === "expense" && (editing ? editedEmployee : employee)?.can_record_meals;
+
+  async function ledgerSheets() {
+    let employees: Employee[] = [];
+    const entries = await allExcelRows<Entry>(async offset => {
+      const { data, error } = await supabase.rpc("qurayyat_employee_finance", { p_offset: offset, p_month: `${month}-01` });
+      if (error) return { data: null, error };
+      const ledger = data as Ledger;
+      if (offset === 0) employees = ledger.employees;
+      return { data: ledger.entries.slice(0, pageSize), error: null };
+    });
+    const names = new Map(employees.map(employee => [employee.id, employee.name]));
+    return [{
+      name: "أرصدة العهد",
+      headers: ["الموظف", "الرصيد المرحّل", "العهد المصروفة", "المصاريف", "منها إعاشات", "أعاد للمختبر",
+        "سُدّد للموظف", "باقي معه للمختبر", "له عند المختبر"],
+      rows: employees.map(row => [row.name, excelNumber(row.carried), excelNumber(row.advance), excelNumber(row.expense),
+        row.can_record_meals ? excelNumber(row.meals) : null, excelNumber(row.returned), excelNumber(row.reimbursed),
+        Math.max(row.balance, 0), Math.max(-row.balance, 0)]),
+    }, {
+      name: "حركات الشهر",
+      headers: ["التاريخ", "الموظف", "نوع الحركة", "الوصف", "المورّد", "المبلغ (ر.س)"],
+      rows: entries.map(row => [excelDay(row.entry_date), row.employee_id == null ? "مصروف بدون موظف" : names.get(row.employee_id) ?? null,
+        row.meals ? "إعاشات" : kinds[row.kind], row.note, row.supplier, excelNumber(row.amount)]),
+    }];
+  }
 
   useEffect(() => {
     let active = true;
@@ -202,7 +229,11 @@ function CustodyLedger() {
 
   return <main className="mx-auto w-full min-w-0 max-w-6xl space-y-5 p-4 sm:p-8" dir="rtl">
     <BackButton href="/finance" />
-    <header><h1 className="text-2xl font-bold text-blue-900">عهد ومصاريف موظفي القريات</h1></header>
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <h1 className="text-2xl font-bold text-blue-900">عهد ومصاريف موظفي القريات</h1>
+      <ExcelDownload file={`qurayyat-custody-${month}`} sheets={ledgerSheets}
+        disabled={busy || !data} label="تنزيل عهد القريات Excel" />
+    </header>
     <label className="block max-w-xs">الشهر
       <input className={financeField} type="month" value={month} disabled={busy} onChange={event => {
         if (!event.target.value) return;
