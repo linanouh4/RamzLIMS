@@ -167,6 +167,7 @@ function FinanceSummary() {
             <Link href="/finance/transactions" className={financePrimary}>المصروفات والفواتير</Link>
             <Link href="/finance/claims" className={financePrimary}>المطالبات المالية</Link>
             {canManageCustody && <Link href="/finance/qurayyat-custody" className={financePrimary}>عهد ومصاريف القريات</Link>}
+            {canManageCustody && <Link href="/finance/bank-expenses" className={financePrimary}>مصاريف الحساب البنكي</Link>}
           </div>
         </div>
       </header>

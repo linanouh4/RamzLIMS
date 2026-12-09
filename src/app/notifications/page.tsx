@@ -77,6 +77,7 @@ function Inbox() {
   const [loading, setLoading] = useState(true);
   const [more, setMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [readError, setReadError] = useState(false);
   const [deviceStatus, setDeviceStatus] = useState<"checking" | "enabled" | "disabled" | "unsupported">("checking");
   const [deviceBusy, setDeviceBusy] = useState(false);
   const [deviceError, setDeviceError] = useState(false);
@@ -88,10 +89,20 @@ function Inbox() {
   async function load(before?: number) {
     setLoading(true);
     setLoadError(false);
+    const activeBranch = getQualityBranchView(getSavedUser());
     try {
+      if (before === undefined) {
+        setReadError(false);
+        try {
+          const { error } = await supabase.rpc("ramz_mark_inbox_read", { p_branch_id: activeBranch });
+          if (error) throw error;
+          window.dispatchEvent(new Event("ramz:notifications-read"));
+        } catch {
+          setReadError(true);
+        }
+      }
       let query = supabase.from("ramz_notifications")
         .select("id, branch_id, kind, link, created_at, read_at").order("id", { ascending: false }).limit(pageSize + 1);
-      const activeBranch = getQualityBranchView(getSavedUser());
       if (activeBranch !== null) query = query.eq("branch_id", activeBranch);
       if (before !== undefined) query = query.lt("id", before);
       const { data, error } = await query;
@@ -198,6 +209,7 @@ function Inbox() {
         ) : <p>{t("إشعارات الجوال بانتظار إعداد النشر.", "Device notifications are awaiting deployment configuration.")}</p>}
         {deviceError && <p role="alert" className="mt-2 text-red-700">{t("تعذّر تغيير إعداد الإشعارات. تحقّق من إذن المتصفح ثم أعد المحاولة.", "Could not change device notifications. Check browser permission and try again.")}</p>}
       </section>
+      {readError && <p role="alert" className="text-red-700">{t("تعذّر تصفير عدّاد الإشعارات. اضغطي تحديث للمحاولة مجددًا.", "Could not clear the unread count. Select Refresh to try again.")}</p>}
       {loadError && <p role="alert" className="text-red-700">{t("تعذّر تحميل الإشعارات.", "Could not load notifications.")}</p>}
       {loading && <p role="status">{t("جارٍ تحميل الإشعارات…", "Loading notifications…")}</p>}
       {!loading && !loadError && rows.length === 0 && <p>{t("لا توجد إشعارات.", "No notifications.")}</p>}

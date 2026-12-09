@@ -10,14 +10,16 @@ export default function NotificationLink({ branchId = null }: { branchId?: numbe
   const [unread, setUnread] = useState(0);
   useEffect(() => {
     let active = true;
+    let latestRequest = 0;
     setUnread(0);
     async function refreshCount() {
+      const request = ++latestRequest;
       try {
         let query = supabase.from("ramz_notifications")
           .select("id", { count: "exact", head: true }).is("read_at", null);
         if (branchId !== null) query = query.eq("branch_id", branchId);
         const { count, error } = await query;
-        if (active && !error) setUnread(count ?? 0);
+        if (active && request === latestRequest && !error) setUnread(count ?? 0);
       } catch {
         // The inbox can still be opened and refreshed directly.
       }

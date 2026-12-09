@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { AuthUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 
 export const financePanel = "min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6";
@@ -11,10 +10,7 @@ export const financeSecondary = "inline-flex min-h-11 items-center justify-cente
 
 export const money = new Intl.NumberFormat("ar-SA", { style: "currency", currency: "SAR" });
 
-export function canManageQurayyatCustody(user: AuthUser | null) {
-  const role = user?.role.trim().toLowerCase();
-  return role === "accountant" || (role === "admin" && Number(user?.id) === 1);
-}
+export { canManagePrivateFinance as canManageQurayyatCustody } from "@/lib/auth";
 
 export function riyadhDate() {
   return new Intl.DateTimeFormat("sv-SE", {

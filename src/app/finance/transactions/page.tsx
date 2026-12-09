@@ -5,7 +5,7 @@ import Link from "next/link";
 import ExcelDownload from "@/components/ExcelDownload";
 import { allExcelRows, excelDay, excelNumber, excelRowsForIds } from "@/lib/excelExport";
 import ProtectedRoute from "@/components/ProtectedRoute";
-import { getSavedUser } from "@/lib/auth";
+import { canManagePrivateFinance, getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { financeField as field, financePanel, financePrimary, financeSecondary, money, riyadhDate, useFinanceBranches } from "../finance-ui";
 
@@ -426,7 +426,10 @@ function Transactions() {
   return (
     <main dir="rtl" className="mx-auto w-full min-w-0 max-w-5xl space-y-5 p-4 sm:p-8">
       <header className="space-y-3">
-        <Link href="/finance" className={financeSecondary}>الملخّص المالي</Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/finance" className={financeSecondary}>الملخّص المالي</Link>
+          {canManagePrivateFinance(user) && <Link href="/finance/bank-expenses" className={financeSecondary}>مصاريف الحساب البنكي</Link>}
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-bold text-blue-900 sm:text-3xl">المصروفات والفواتير</h1>
           <ExcelDownload file="finance-transactions" sheets={transactionSheets}

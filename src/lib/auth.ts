@@ -53,3 +53,7 @@ export function isAllowedRole(
 export function isAdmin(user: AuthUser | null) {
   return user?.role === "admin";
 }
+export function canManagePrivateFinance(user: AuthUser | null) {
+  const role = user?.role.trim().toLowerCase();
+  return role === "accountant" || (role === "admin" && Number(user?.id) === 1);
+}
