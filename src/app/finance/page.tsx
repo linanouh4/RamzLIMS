@@ -7,8 +7,9 @@ import BackButton from "@/components/BackButton";
 import ExcelDownload from "@/components/ExcelDownload";
 import { excelDay, excelNumber } from "@/lib/excelExport";
 import { externalPaymentLabels, formatExternalAmount, loadExternalTestPayments, type ExternalPayment } from "@/lib/externalTestPayments";
+import { getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
-import { financeField, financePanel, financePrimary, money, riyadhDate, useFinanceBranches } from "./finance-ui";
+import { canManageQurayyatCustody, financeField, financePanel, financePrimary, money, riyadhDate, useFinanceBranches } from "./finance-ui";
 
 const groups = [
   {
@@ -60,6 +61,7 @@ const cards = [
 const number = new Intl.NumberFormat("ar-SA");
 
 function FinanceSummary() {
+  const canManageCustody = canManageQurayyatCustody(getSavedUser());
   const [month, setMonth] = useState(() => riyadhDate().slice(0, 7));
   const [branch, setBranch] = useState("");
   const [rows, setRows] = useState<SummaryRow[] | null>(null);
@@ -164,6 +166,7 @@ function FinanceSummary() {
               label="تنزيل الملخّص Excel" disabled={visible.length === 0 || error} />
             <Link href="/finance/transactions" className={financePrimary}>المصروفات والفواتير</Link>
             <Link href="/finance/claims" className={financePrimary}>المطالبات المالية</Link>
+            {canManageCustody && <Link href="/finance/qurayyat-custody" className={financePrimary}>عهد ومصاريف القريات</Link>}
           </div>
         </div>
       </header>

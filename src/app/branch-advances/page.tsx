@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import BackButton from "@/components/BackButton";
@@ -8,7 +9,7 @@ import { allExcelRows, excelNumber, excelRiyadhTime } from "@/lib/excelExport";
 import { useLanguage } from "@/components/LanguageProvider";
 import { getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
-import { riyadhDate } from "../finance/finance-ui";
+import { canManageQurayyatCustody, financeSecondary, riyadhDate } from "../finance/finance-ui";
 
 const roles = ["branch_manager", "accountant", "lab_manager", "admin"];
 const currency = new Intl.NumberFormat("ar-SA", { style: "currency", currency: "SAR" });
@@ -208,6 +209,7 @@ function Advances() {
     <BackButton href="/dashboard" />
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-2xl font-bold text-slate-900">طلبات صرف العهدة المالية للفروع</h1>
+      {canManageQurayyatCustody(actor) && <Link href="/finance/qurayyat-custody" className={financeSecondary}>عهد ومصاريف القريات</Link>}
       <ExcelDownload file={`branch-advances-${branchId}-${month}`} sheets={advanceSheets}
         disabled={busy || !hasFilters || loading || rows.length === 0} />
     </header>

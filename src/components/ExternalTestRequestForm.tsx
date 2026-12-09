@@ -10,11 +10,11 @@ export const requestFields: Field[] = [
   { key: "sample_type", label: "نوع العينات / Sample type" },
   { key: "sample_quantity_or_weight", label: "كمية العينة أو وزنها مع الوحدة" },
   { key: "sample_receiving_date", label: "تاريخ الاختبار أو استلام العينات", type: "date" },
-  { key: "sample_code", label: "كود العينة" },
   { key: "results_delivery_date", label: "تاريخ تسليم النتائج أو التقرير", type: "date" },
   { key: "results_delivery_method", label: "طريقة تسليم النتائج", options: ["نسخة ورقية باليد", "نسخة إلكترونية واتساب", "نسخة إلكترونية بالبريد", "ورقي وإلكتروني"] },
 ];
 export const reviewFields: Field[] = [
+  { key: "sample_code", label: "كود العينة" },
   { key: "saac_scope_status", label: "حالة الاختبار في نطاق اعتماد SAAC الساري", options: ["ضمن النطاق الساري", "خارج النطاق الساري"] },
   { key: "sample_status", label: "حالة العينة عند الاستلام", options: ["مقبولة", "مرفوضة", "مقبولة بتحفظ"] },
   { key: "rejection_reason", label: "وصف أي خلل أو اختلاف عن شروط الاستلام / التحفظات", type: "textarea" },
@@ -145,7 +145,6 @@ export default function ExternalTestRequestForm({ request, projectName }: {
     <h3>بيانات تستكمل بواسطة المدير الفني للمختبر</h3>
     <table><tbody>{rows([
       ...reviewFields.filter(field => field.key !== "saac_scope_status").map(field => [field.label, request[field.key]] as [string, unknown]),
-      ["كود العينة / Sample code", request.sample_code],
       ["طريقة الاختبار المستخدمة", request.test_method],
       ["تاريخ تسليم النتائج أو التقرير", request.results_delivery_date],
       ["طريقة تسليم النتائج", request.results_delivery_method],

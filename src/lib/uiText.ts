@@ -1067,6 +1067,7 @@ const english: Record<string, string> = {
   "كمية العينة أو وزنها مع الوحدة": "Sample quantity or weight with unit",
   "تاريخ الاختبار أو استلام العينات": "Test or sample receipt date",
   "كود العينة": "Sample code",
+  "يعبّئ المدير الفني كود العينة أثناء المراجعة الفنية.": "The technical manager enters the sample code during technical review.",
   "تاريخ تسليم النتائج أو التقرير": "Results or report delivery date",
   "طريقة تسليم النتائج": "Delivery method",
   "نسخة ورقية باليد": "Hard copy in person",

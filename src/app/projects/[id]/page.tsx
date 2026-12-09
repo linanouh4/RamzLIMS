@@ -22,7 +22,7 @@ type TaskEdit = {
   started: boolean;
 };
 
-type RequestEdit = { id: number; updated_at: string | null };
+type RequestEdit = { id: number; updated_at: string | null; sampleCode: string };
 
 export default function ProjectDetailsPage() {
   const ui = useUiText();
@@ -420,7 +420,7 @@ export default function ProjectDetailsPage() {
   // =========================
 
   function openRequestEditor(request: any) {
-    setRequestEdit({ id: request.id, updated_at: request.updated_at });
+    setRequestEdit({ id: request.id, updated_at: request.updated_at, sampleCode: request.sample_code ?? "" });
     setOrderNo(request.order_no ?? "");
     setRequestDate(request.request_date ?? "");
     setRequestContactPerson(request.contact_person ?? "");
@@ -2707,10 +2707,18 @@ async function loadProject() {
 </label>
 <RequestFields fields={requestFields.filter(field => field.key === "sample_quantity_or_weight")} value={requestExtras} onChange={setRequestExtras} /></div>
   </>
-)}</div></fieldset>
+)}
+<label>{ui("كود العينة")}
+  <input className="mt-1 block w-full rounded border bg-gray-100 p-2" type="text"
+    value={requestEdit?.sampleCode ?? ""} readOnly aria-describedby="external-sample-code-help" />
+  <small id="external-sample-code-help" className="mt-1 block text-gray-600">
+    {ui("يعبّئ المدير الفني كود العينة أثناء المراجعة الفنية.")}
+  </small>
+</label>
+</div></fieldset>
 {!requestEdit && <fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("المراجعة الفنية عند الاستلام")}</legend><div className="grid gap-3 sm:grid-cols-2"><div className="sm:col-span-2"><p className="mb-3 text-sm">{ui("يستكمل المدير الفني هذه البيانات ويوقّع المراجعة بعد حفظ الطلب.")}</p>
-<RequestFields fields={reviewFields} value={creationReview} onChange={setCreationReview} disabled={savingRequest || currentUser?.role !== "technical_manager"} /></div></div></fieldset>}
-<fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("تسليم النتائج والمسائل المالية")}</legend><div className="grid gap-3 sm:grid-cols-2"><div className="sm:col-span-2"><RequestFields fields={requestFields.filter(field => ["sample_code", "results_delivery_date", "results_delivery_method", "price_sar"].includes(field.key))} value={requestExtras} onChange={setRequestExtras} /></div><label>{ui("طريقة الدفع")}<select className="mt-1 block w-full rounded border p-2" value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value)}><option value="">{ui("يرجى الاختيار")}</option><option value="Cash">{ui("نقدي")}</option><option value="Check">{ui("شيك")}</option><option value="Bank Transfer">{ui("تحويل بنكي")}</option><option value="Account">{ui("على الحساب")}</option></select></label></div></fieldset>
+<RequestFields fields={reviewFields.filter(field => field.key !== "sample_code")} value={creationReview} onChange={setCreationReview} disabled={savingRequest || currentUser?.role !== "technical_manager"} /></div></div></fieldset>}
+<fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("تسليم النتائج والمسائل المالية")}</legend><div className="grid gap-3 sm:grid-cols-2"><div className="sm:col-span-2"><RequestFields fields={requestFields.filter(field => ["results_delivery_date", "results_delivery_method", "price_sar"].includes(field.key))} value={requestExtras} onChange={setRequestExtras} /></div><label>{ui("طريقة الدفع")}<select className="mt-1 block w-full rounded border p-2" value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value)}><option value="">{ui("يرجى الاختيار")}</option><option value="Cash">{ui("نقدي")}</option><option value="Check">{ui("شيك")}</option><option value="Bank Transfer">{ui("تحويل بنكي")}</option><option value="Account">{ui("على الحساب")}</option></select></label></div></fieldset>
 <fieldset disabled={savingRequest} className="mb-5 rounded-lg border p-4"><legend className="px-2 font-bold">{ui("موافقة العميل وقرار مدير المختبر")}</legend><div className="grid gap-3 sm:grid-cols-2"><p>{ui("موافقة العميل أو ممثله المخوّل")}<br/><small>{ui("توقيع من الرابط، أو توثيق موافقة واتساب/بريد أو أمر شراء بعد حفظ الطلب.")}</small></p><p>{ui("قرار مدير المختبر")}<br/><small>{ui("مقبول للتنفيذ / مرفوض / معلق حتى استكمال البيانات.")}</small></p></div></fieldset>
             {/* BUTTONS */}
 
