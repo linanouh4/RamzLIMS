@@ -1,6 +1,6 @@
 "use client";
 
-import { canOpenBranchRequests, getBranchRequestSubmissionBranch } from "@/lib/branchRequestPermissions";
+import { canApproveBranchRequest, canOpenBranchRequests, getBranchRequestSubmissionBranch } from "@/lib/branchRequestPermissions";
 import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import BackButton from "@/components/BackButton";
@@ -37,6 +37,7 @@ type BranchRequest = {
   urgent: boolean;
   status: Status;
   decision_note: string | null;
+  accountant_approved_by: number | null;
   accountant_approved_name: string | null;
   accountant_approved_at: string | null;
   lab_approved_name: string | null;
@@ -93,7 +94,7 @@ function Requests() {
     setLoadError(false);
     try {
       let query = supabase.from("branch_requests").select(
-        "id,branch_id,requested_by,requester_name,category,title,description,urgent,status,decision_note,created_at,updated_at,accountant_approved_name,accountant_approved_at,lab_approved_name,lab_approved_at"
+        "id,branch_id,requested_by,requester_name,category,title,description,urgent,status,decision_note,created_at,updated_at,accountant_approved_by,accountant_approved_name,accountant_approved_at,lab_approved_name,lab_approved_at"
       ).order("id", { ascending: false }).limit(size + 1);
       if (revisionTarget) query = query.eq("id", revisionTarget);
       else if (!canReview && submissionBranch !== null) query = query.eq("branch_id", submissionBranch);
@@ -176,7 +177,7 @@ function Requests() {
   }
 
   async function approve(row: BranchRequest) {
-    if (!canReview || submitting.current) return;
+    if (!canApproveBranchRequest(actor, row) || submitting.current) return;
     submitting.current = true;
     setBusy(true);
     setMessage("");
@@ -287,8 +288,7 @@ function Requests() {
               : row.status === "rejected" ? "لم تُسجّل موافقة" : "بانتظار الموافقة"}</dd>
           </div>)}
         </dl>}
-      {Number(row.requested_by) !== Number(actor?.id) && edit?.id !== row.id && (row.status === "pending" || row.status === "review") &&
-        ((accountant && !row.accountant_approved_at) || (labManager && row.accountant_approved_at)) &&
+      {edit?.id !== row.id && canApproveBranchRequest(actor, row) &&
         <button type="button" disabled={busy} className={button} onClick={() => void approve(row)}>
           {accountant ? "موافقة المحاسب" : "اعتماد مدير المختبر"}
         </button>}
