@@ -3,6 +3,7 @@
 import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
+import BranchAdvanceBalances from "@/components/BranchAdvanceBalances";
 import ExcelDownload from "@/components/ExcelDownload";
 import { allExcelRows, excelDay, excelNumber, excelRowsForIds } from "@/lib/excelExport";
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -150,6 +151,7 @@ function Transactions() {
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<AdminRecord | null>(null);
   const [kind, setKind] = useState<RecordKind>("expenses");
+  const [advanceBalanceRevision, setAdvanceBalanceRevision] = useState(0);
   const [expenses, setExpenses] = useState<{ id: number; branch_id: number; expense_date: string; supplier_name: string | null; description: string; amount: number; record_revision: number }[]>([]);
   const [invoices, setInvoices] = useState<{ id: number; branch_id: number; invoice_number: string; invoice_date: string; customer_name: string; amount: number; record_revision: number }[]>([]);
   const [payments, setPayments] = useState<{ id: number; invoice_id: number; payment_date: string; amount: number; record_revision: number }[]>([]);
@@ -239,6 +241,7 @@ function Transactions() {
       if (error) throw error;
       setEditing(null);
       setMessage(remove ? "تم حذف السجل." : "تم تعديل السجل.");
+      if (record.kind === "expense") setAdvanceBalanceRevision(value => value + 1);
       try { await load(); }
       catch { setMessage("تم حفظ التغيير. تعذّر تحديث القائمة."); }
     } catch (error) {
@@ -322,6 +325,7 @@ function Transactions() {
       if (result.error) throw result.error;
       form.reset();
       const newRecord = invoiceId === undefined;
+      if (newRecord && kind === "expenses") setAdvanceBalanceRevision(value => value + 1);
       if (newRecord) setCreating(false);
       setMessage(newRecord ? "تم تسجيل العملية." : "تم تسجيل الدفعة.");
       if (newRecord && page > 0) {
@@ -480,6 +484,9 @@ function Transactions() {
           </div>
         </div>
       </section>
+
+      {kind === "expenses" && <BranchAdvanceBalances month={riyadhDate().slice(0, 7)}
+        branch={assignedBranch ?? branch} revision={advanceBalanceRevision} />}
 
       {(message || busy) && <p className={financePanel} role="status">{busy ? "جارٍ حفظ التغيير…" : message}</p>}
       {creating && <form id="finance-entry-form" key={kind} className={financePanel}

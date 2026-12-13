@@ -4,6 +4,7 @@ import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference"
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import ProtectedRoute from "@/components/ProtectedRoute";
+import BranchAdvanceBalances from "@/components/BranchAdvanceBalances";
 import BackButton from "@/components/BackButton";
 import RevisionFollowups from "@/components/RevisionFollowups";
 import ExcelDownload from "@/components/ExcelDownload";
@@ -246,6 +247,8 @@ function Advances() {
           }} />
       </label>
     </section>
+    {!revisionTarget && start && (!isBranchManager || branchId) &&
+      <BranchAdvanceBalances month={month} branch={branchId} revision={revision} />}
     {revisionTarget && <a className="underline" href="/branch-advances">عرض جميع العهد</a>}
     {linkError && <p role="alert">تعذّر فتح العهدة من الإشعار.</p>}
     {isBranchManager && !branchId && <p>حسابك غير مرتبط بفرع.</p>}
