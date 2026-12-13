@@ -12,7 +12,15 @@ import { deleteAssignedTask } from "@/lib/deleteAssignedTask";
 import { getSavedUser } from "@/lib/auth";
 import ExternalTestRequestForm, { RequestFields, requestFields, reviewFields, approvalFields, toDraft, toPayload, validateReview, printExternalForm, type RequestDraft } from "@/components/ExternalTestRequestForm";
 import { permissions } from "@/lib/permissions";
-import { drillingService, externalTestOptions, otherTest, sampleCategories, type ExternalCatalogTest } from "@/lib/externalTestOptions";
+import { supplementaryFieldTests } from "@/lib/fieldTaskTypes";
+import { drillingService, externalTestMethods, externalTestOptions, otherTest, sampleCategories, type ExternalCatalogTest } from "@/lib/externalTestOptions";
+
+const approvalBucket = "ramz-external-approval";
+const approvalFileTypes: Record<string, string> = {
+  "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp",
+  "application/pdf": "pdf", "application/msword": "doc",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+};
 
 type TaskEdit = {
   id: number;
@@ -55,7 +63,8 @@ export default function ProjectDetailsPage() {
   const [taskEdit, setTaskEdit] = useState<TaskEdit | null>(null);
   const [requestEdit, setRequestEdit] = useState<RequestEdit | null>(null);
 
-  const [technicians, setTechnicians] = useState<any[]>([]);
+  const [loadedTechnicians, setTechnicians] = useState<{ id: number; full_name: string; branch_id: number }[]>([]);
+  const technicians = loadedTechnicians.filter(technician => Number(technician.branch_id) === Number(project?.branch_id));
 
   const [technicianId, setTechnicianId] = useState("");
   const [taskName, setTaskName] = useState("");
@@ -187,8 +196,9 @@ export default function ProjectDetailsPage() {
       try {
         const { data, error } = await supabase
           .from("tests")
-          .select("test_name,category")
+          .select("test_name,category,standard,branch_id")
           .or(`branch_id.is.null,branch_id.eq.${requestBranch}`)
+          .order("branch_id", { ascending: false, nullsFirst: false })
           .order("test_name");
 
         if (!active) return;
@@ -204,6 +214,11 @@ export default function ProjectDetailsPage() {
     return () => { active = false; };
   }, [showRequestModal, requestBranch]);
   const [testMethod, setTestMethod] = useState("");
+  const requestedMethods = customRequestedTest ? [] : externalTestMethods(requestedTest, externalTests);
+  const standardOptions = [...new Set([
+    ...requestedMethods,
+    "ASTM C39", "ASTM C805", "ASTM D1556", "ASTM D1557", "ASTM D1883", "ASTM D2216", "ASTM D7830", "AASHTO T 191",
+  ])];
   const [paymentMethod, setPaymentMethod] = useState("");
   const [requestExtras, setRequestExtras] = useState<RequestDraft>({});
   const [creationReview, setCreationReview] = useState<RequestDraft>({});
@@ -215,6 +230,7 @@ export default function ProjectDetailsPage() {
   const [consentDraft, setConsentDraft] = useState<RequestDraft>({});
   const [consentName, setConsentName] = useState("");
   const [savingConsent, setSavingConsent] = useState(false);
+  const [consentFile, setConsentFile] = useState<File | null>(null);
 
   // =========================
   // LOAD
@@ -290,7 +306,7 @@ export default function ProjectDetailsPage() {
           },
         });
         if (error) throw error;
-        if (data !== true) throw new Error(ui("المهمة غير موجودة. حدّثي قائمة المهام."));
+        if (data !== true) throw new Error(ui("المهمة غير موجودة. يرجى تحديث قائمة المهام."));
         closeTaskModal();
         await loadTasks();
       } catch (error: any) {
@@ -312,8 +328,8 @@ export default function ProjectDetailsPage() {
       return;
     }
 
-    if (!technicianId) {
-      alert(ui("الرجاء اختيار الفني"));
+    if (!technicians.some(technician => String(technician.id) === technicianId)) {
+      alert(ui("يرجى اختيار فني تابع لفرع المشروع."));
       return;
     }
 
@@ -450,7 +466,7 @@ export default function ProjectDetailsPage() {
         p_changes: null,
       });
       if (error) throw error;
-      if (data !== true) throw new Error(ui("طلب الفحص غير موجود. حدّثي الصفحة."));
+      if (data !== true) throw new Error(ui("طلب الفحص غير موجود. يرجى تحديث الصفحة."));
       await loadExternalRequests();
     } catch (error: any) {
       alert(error?.message || ui("تعذّر حذف طلب الفحص."));
@@ -472,7 +488,7 @@ export default function ProjectDetailsPage() {
   }
 
   if (!isDrillingRequest && requestedTest.trim() === drillingService) {
-    alert(ui("اختاري جسات تربة من قائمة الخدمات إذا كانت متاحة لهذا الفرع."));
+    alert(ui("يمكن اختيار جسات تربة من قائمة الخدمات إذا كانت متاحة لهذا الفرع."));
     return;
   }
 
@@ -514,7 +530,7 @@ export default function ProjectDetailsPage() {
         },
       });
       if (error) throw error;
-      if (data !== true) throw new Error(ui("طلب الفحص غير موجود. حدّثي الصفحة."));
+      if (data !== true) throw new Error(ui("طلب الفحص غير موجود. يرجى تحديث الصفحة."));
       setShowRequestModal(false);
       setRequestEdit(null);
       await loadExternalRequests();
@@ -932,13 +948,33 @@ export default function ProjectDetailsPage() {
   async function saveDocumentedConsent() {
     if (!canCreateContract || !consentRequest || savingConsent) return;
     if (!["واتساب/بريد موثق", "أمر شراء"].includes(consentDraft.customer_approval_method) ||
-        !consentDraft.customer_approval_evidence?.trim() || !consentName.trim()) {
-      alert(ui("يلزم اسم ممثل العميل وطريقة الموافقة ومرجع الدليل الموثق.")); return;
+        (!consentDraft.customer_approval_evidence?.trim() && !consentFile) || !consentName.trim()) {
+      alert(ui("يلزم اسم ممثل العميل وطريقة الموافقة ومرجعها أو مرفق يثبتها."));
+      return;
     }
+    const extension = consentFile ? approvalFileTypes[consentFile.type] : undefined;
+    if (consentFile && (!extension || !consentFile.size || consentFile.size > 10485760)) {
+      alert(ui("يرجى اختيار صورة أو ملف PDF أو Word بحجم لا يتجاوز 10 ميغابايت."));
+      return;
+    }
+
     setSavingConsent(true);
+    let uploadedPath: string | null = null;
+    let approvalSaved = false;
     try {
+      if (consentFile && extension) {
+        const { data: session, error } = await supabase.auth.getUser();
+        if (error || !session.user) throw error ?? new Error(ui("تعذّر التحقق من حساب الموظف."));
+        const path = `${consentRequest.id}/${session.user.id}/${crypto.randomUUID()}.${extension}`;
+        const result = await supabase.storage.from(approvalBucket)
+          .upload(path, consentFile, { contentType: consentFile.type, upsert: false });
+        if (result.error) throw result.error;
+        uploadedPath = path;
+      }
+
       const { data, error } = await supabase.from("external_test_requests").update({
         ...toPayload(consentDraft, approvalFields),
+        customer_approval_attachment_path: uploadedPath,
         customer_approval_status: "Approved", customer_approved_by: consentName.trim(),
         customer_approved_at: new Date().toISOString(),
         status: consentRequest.technical_review_status === "Rejected" || consentRequest.lab_manager_approval_status === "Rejected" ? "Rejected" : "Customer Approved",
@@ -946,11 +982,33 @@ export default function ProjectDetailsPage() {
         .neq("lab_manager_approval_status", "Approved").select("id");
       if (error) throw error;
       if (!data?.length) throw new Error(ui("تغيرت حالة الطلب أو تعذر حفظ الموافقة."));
+      approvalSaved = true;
       setConsentRequest(null);
+      setConsentFile(null);
       await loadExternalRequests();
-      alert(ui("تم تسجيل موافقة العميل ومرجعها. احتفظي بالدليل الأصلي في سجلات المختبر."));
-    } catch (error: any) { alert(error?.message || ui("تعذر حفظ الموافقة.")); }
-    finally { setSavingConsent(false); }
+      alert(ui("تم تسجيل موافقة العميل."));
+    } catch (error: any) {
+      if (uploadedPath && !approvalSaved) {
+        await supabase.storage.from(approvalBucket).remove([uploadedPath]).catch(() => undefined);
+      }
+      alert(error?.message || ui("تعذر حفظ الموافقة."));
+    } finally { setSavingConsent(false); }
+  }
+
+  async function downloadConsentEvidence(request: { id: number; customer_approval_attachment_path: string }) {
+    try {
+      const path = request.customer_approval_attachment_path;
+      const { data, error } = await supabase.storage.from(approvalBucket).download(path);
+      if (error) throw error;
+      const url = URL.createObjectURL(data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `customer-approval-${request.id}.${path.split(".").pop()}`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      alert(ui("تعذّر تنزيل مرفق الموافقة."));
+    }
   }
   // =========================
   // LOAD PROJECT
@@ -1133,13 +1191,15 @@ async function loadProject() {
     // LOAD TECHNICIANS
     // =========================
 
-    const {
-      data: techData,
-      error: techError,
-    } = await supabase
+    setTechnicians([]);
+    const technicianBranch = Number(projectData.branch_id);
+    if (!Number.isSafeInteger(technicianBranch) || technicianBranch <= 0) return;
+
+    const { data: techData, error: techError } = await supabase
       .from("users")
-      .select("id, full_name")
+      .select("id, full_name, branch_id")
       .eq("role", "technician")
+      .eq("branch_id", technicianBranch)
       .order("full_name");
 
     if (techError) {
@@ -1212,7 +1272,7 @@ async function loadProject() {
         project_name,
         updated_at,
         execution_decision,
-        sample_type,sample_quantity_or_weight,sample_receiving_date,sample_code,results_delivery_date,results_delivery_method,saac_scope_status,sample_status,rejection_reason,customer_requirements_clear,method_suitable_and_current,laboratory_sampling_required,conformity_statement_requested,customer_method_unsuitable,technical_review_decision,technical_review_notes,customer_approval_method,customer_approval_evidence
+        sample_type,sample_quantity_or_weight,sample_receiving_date,sample_code,results_delivery_date,results_delivery_method,saac_scope_status,sample_status,rejection_reason,customer_requirements_clear,method_suitable_and_current,laboratory_sampling_required,conformity_statement_requested,customer_method_unsuitable,technical_review_decision,technical_review_notes,customer_approval_method,customer_approval_evidence,customer_approval_attachment_path
       `)
       .eq("project_id", Number(id))
       .order("id", {
@@ -1764,7 +1824,7 @@ async function loadProject() {
                           {customerApproved ? (
 
                             <span className="bg-green-600 text-white text-xs px-3 py-1 rounded-full">
-                              {ui("🟢 العميل وافق ووقّع")}
+                              {ui(request.customer_signature ? "🟢 العميل وافق ووقّع" : "تم تسجيل موافقة العميل")}
                             </span>
 
                           ) : (
@@ -1932,11 +1992,17 @@ async function loadProject() {
                       <summary className="cursor-pointer font-bold">{ui("عرض نموذج طلب الفحص QF 701/02 كاملًا")}</summary>
                       <ExternalTestRequestForm request={request} projectName={request.project_name || project.project_name} />
                     </details>
+                    {request.customer_approval_attachment_path &&
+                      ["admin", "technical_manager", "branch_manager", "reception", "accountant", "quality_manager", "lab_manager"].includes(userRole ?? "") && (
+                      <button type="button" className="mt-4 rounded-lg border px-4 py-2"
+                        onClick={() => void downloadConsentEvidence(request)}>{ui("تنزيل مرفق الموافقة")}</button>
+                    )}
                     {canCreateContract && request.customer_approval_status === "Pending" && !labApproved && (
                       <button type="button" className="mt-4 rounded-lg border px-4 py-2" onClick={() => {
                         setConsentRequest(request);
                         setConsentDraft(toDraft(request, approvalFields));
                         setConsentName(request.customer_approved_by || "");
+                        setConsentFile(null);
                       }}>{ui("تسجيل موافقة موثقة أو أمر شراء")}</button>
                     )}
                     {/* TECHNICAL MANAGER */}
@@ -2498,9 +2564,14 @@ async function loadProject() {
 
               <select
                 value={testType}
-                onChange={(e) =>
-                  setTestType(e.target.value)
-                }
+                onChange={e => {
+                  const nextType = e.target.value;
+                  const previous = supplementaryFieldTests[testType as keyof typeof supplementaryFieldTests];
+                  const next = supplementaryFieldTests[nextType as keyof typeof supplementaryFieldTests];
+                  if (!taskName.trim() || taskName === previous?.name) setTaskName(next?.name ?? "");
+                  if (!taskDescription.trim() || taskDescription === previous?.method) setTaskDescription(next?.method ?? "");
+                  setTestType(nextType);
+                }}
                 className="w-full border rounded-lg p-3"
               >
 
@@ -2519,6 +2590,9 @@ async function loadProject() {
                 <option value="field-density">
                   {ui("اختبار الكثافة الحقلية بطريقة المخروط الرملي")}
                 </option>
+                {Object.entries(supplementaryFieldTests).map(([value, test]) => (
+                  <option key={value} value={value}>{ui(test.name)} · {test.method}</option>
+                ))}
 
               </select>
 
@@ -2684,10 +2758,10 @@ async function loadProject() {
     const choice = e.target.value;
     setCustomRequestedTest(choice === otherTest);
     setRequestedTest(choice === otherTest ? "" : choice);
-    setTestMethod("");
+    setTestMethod(choice === otherTest ? "" : externalTestMethods(choice, externalTests)[0] ?? "");
     if (choice === drillingService) setSampleKind("تربة");
   }}>
-  <option value="" disabled>{ui(sampleKind ? "اختيار الخدمة أو الاختبار" : "اختاري فئة العينات أولًا")}</option>
+  <option value="" disabled>{ui(sampleKind ? "اختيار الخدمة أو الاختبار" : "يرجى اختيار فئة العينات أولًا")}</option>
   {(canSelectDrilling || isDrillingRequest) && <option value={drillingService}>جسات تربة / Soil drilling</option>}
   {requestedTest && !customRequestedTest && !isDrillingRequest && !availableExternalTests.includes(requestedTest) && (
     <option value={requestedTest}>{requestedTest}</option>
@@ -2702,13 +2776,13 @@ async function loadProject() {
 {!isDrillingRequest && (
   <>
     <label>{ui("مواصفة الاختبار")}<select className="mt-1 block w-full rounded border p-2"
-  value={["ASTM C39", "ASTM C805", "ASTM D1556", "ASTM D1557", "ASTM D1883", "ASTM D2216", "ASTM D7830", "AASHTO T 191"].includes(testMethod) ? testMethod : testMethod ? "__other__" : ""}
+  value={standardOptions.includes(testMethod) ? testMethod : testMethod ? "__other__" : ""}
   onChange={e => setTestMethod(e.target.value === "__other__" ? "أخرى" : e.target.value)}>
   <option value="">اختيار مواصفة الاختبار</option>
-  {["ASTM C39", "ASTM C805", "ASTM D1556", "ASTM D1557", "ASTM D1883", "ASTM D2216", "ASTM D7830", "AASHTO T 191"].map(value => <option key={value}>{value}</option>)}
+  {standardOptions.map(value => <option key={value}>{value}</option>)}
   <option value="__other__">أخرى</option>
 </select>
-{testMethod && !["ASTM C39", "ASTM C805", "ASTM D1556", "ASTM D1557", "ASTM D1883", "ASTM D2216", "ASTM D7830", "AASHTO T 191"].includes(testMethod) &&
+{testMethod && !standardOptions.includes(testMethod) &&
   <input className="mt-1 block w-full rounded border p-2" aria-label="تحديد مواصفة الاختبار"
     value={testMethod} onChange={e => setTestMethod(e.target.value || "أخرى")} />}</label>
 <div className="sm:col-span-2"><label>نوع العينات
@@ -2834,7 +2908,14 @@ async function loadProject() {
               <input value={consentName} disabled={savingConsent} onChange={e => setConsentName(e.target.value)} className="mt-1 w-full rounded-lg border p-3" />
             </label>
             <RequestFields fields={approvalFields.map(field => field.key === "customer_approval_method" ? { ...field, options: ["واتساب/بريد موثق", "أمر شراء"] } : field)} value={consentDraft} onChange={setConsentDraft} disabled={savingConsent} />
-            <p className="mt-3 text-sm">{ui("سجلي مرجع رسالة الموافقة وتاريخها أو رقم أمر الشراء، واحتفظي بالدليل الأصلي.")}</p>
+            <p className="mt-3 text-sm">{ui("يُسجَّل مرجع رسالة الموافقة وتاريخها أو رقم أمر الشراء، أو يُرفق ملف يثبت الموافقة.")}</p>
+            <label className="mt-3 block">
+              {ui("مرفق موافقة العميل")}
+              <input type="file" accept={Object.keys(approvalFileTypes).join(",")} disabled={savingConsent}
+                onChange={event => setConsentFile(event.target.files?.[0] ?? null)}
+                className="mt-1 block w-full rounded-lg border p-2" />
+              <span className="mt-1 block text-sm text-slate-600">{ui("صورة أو ملف PDF أو Word، حتى 10 ميغابايت.")}</span>
+            </label>
             <div className="mt-5 flex gap-3">
               <button disabled={savingConsent} onClick={saveDocumentedConsent} className="rounded-lg bg-blue-700 px-5 py-2 text-white disabled:opacity-50">{savingConsent ? ui("جارٍ الحفظ...") : ui("تسجيل موافقة العميل")}</button>
               <button disabled={savingConsent} onClick={() => setConsentRequest(null)} className="rounded-lg border px-5 py-2">{ui("إلغاء")}</button>

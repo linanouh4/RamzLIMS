@@ -4,7 +4,7 @@ export const sampleCategories = ["تربة", "خرسانة", "أسفلت", "رك
 export const drillingService = "جسات تربة";
 export const otherTest = "__other_test__";
 
-export type ExternalCatalogTest = { test_name: string | null; category: string | null };
+export type ExternalCatalogTest = { test_name: string | null; category: string | null; standard?: string | null };
 
 function normalize(value: string) {
   return value.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه")
@@ -42,4 +42,12 @@ export function externalTestOptions(sampleKind: string, catalog: ExternalCatalog
     seen.add(key);
     return true;
   });
+}
+
+export function externalTestMethods(name: string, catalog: ExternalCatalogTest[]) {
+  const key = normalize(name);
+  if (!key) return [];
+  const registered = catalog.find(row => normalize(row.test_name ?? "") === key && row.standard?.trim());
+  if (registered?.standard) return [registered.standard.trim()];
+  return quotationTests.find(test => normalize(test.name) === key)?.methods ?? [];
 }

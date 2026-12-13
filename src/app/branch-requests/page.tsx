@@ -1,10 +1,13 @@
 "use client";
 
+import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import BackButton from "@/components/BackButton";
+import RevisionFollowups from "@/components/RevisionFollowups";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
+import { useLinkedRevision } from "@/lib/useLinkedRevision";
 
 const categories = {
   equipment: "شراء أجهزة",
@@ -56,6 +59,7 @@ const button = "rounded-lg bg-blue-800 px-4 py-2 text-white disabled:opacity-50"
 const size = 30;
 
 function Requests() {
+  const { target: revisionTarget, linkError } = useLinkedRevision("request");
   const actor = getSavedUser();
   const role = actor?.role.trim().toLowerCase();
   const labManager = role === "lab_manager" || (role === "admin" && Number(actor?.id) === 1);
@@ -65,7 +69,7 @@ function Requests() {
   const canSubmit = role === "branch_manager" && Boolean(actor?.branch_id);
   const [rows, setRows] = useState<BranchRequest[]>([]);
   const [branches, setBranches] = useState<Record<number, string>>({});
-  const [filter, setFilter] = useState("");
+  const [filter, setFilter] = useState(() => getPreferredBranch());
   const [category, setCategory] = useState<keyof typeof categories>("equipment");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -88,7 +92,8 @@ function Requests() {
       let query = supabase.from("branch_requests").select(
         "id,branch_id,requester_name,category,title,description,urgent,status,decision_note,created_at,updated_at,accountant_approved_name,accountant_approved_at,lab_approved_name,lab_approved_at"
       ).order("id", { ascending: false }).limit(size + 1);
-      if (branch) query = query.eq("branch_id", Number(branch));
+      if (revisionTarget) query = query.eq("id", revisionTarget);
+      else if (branch) query = query.eq("branch_id", Number(branch));
       if (before !== undefined) query = query.lt("id", before);
       const { data, error } = await query;
       if (error) throw error;
@@ -106,7 +111,7 @@ function Requests() {
   useEffect(() => {
     void load(filter);
     return () => { queryVersion.current++; };
-  }, [filter]);
+  }, [filter, revisionTarget]);
 
   useEffect(() => {
     let active = true;
@@ -238,12 +243,15 @@ function Requests() {
         setRows([]);
         setEdit(null);
         setDecision(null);
+        savePreferredBranch(event.target.value);
         setFilter(event.target.value);
       }}>
         <option value="">كل الفروع</option>
         {Object.entries(branches).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </select>
     </label>}
+    {revisionTarget && <a className="underline" href="/branch-requests">عرض جميع الطلبات</a>}
+    {linkError && <p role="alert">تعذّر فتح المعاملة من الإشعار.</p>}
     {message && <p role="status">{message}</p>}
     {loadError && <p role="alert">تعذّر تحميل الطلبات. <button type="button" className="underline" onClick={() => void load(filter)}>إعادة المحاولة</button></p>}
     {loading && <p>جارٍ تحميل الطلبات…</p>}
@@ -277,6 +285,24 @@ function Requests() {
         <button type="button" disabled={busy} className={button} onClick={() => void approve(row)}>
           {accountant ? "موافقة المحاسب" : "اعتماد مدير المختبر"}
         </button>}
+      <RevisionFollowups kind="request" id={row.id} openOnLoad={revisionTarget === row.id} disabled={busy}
+        canReturn={(labManager || accountant) && (row.status === "pending" || row.status === "review")}
+        onChange={() => load(filter)} fields={<>
+          <label className="block">نوع الطلب
+            <select className={field} name="category" defaultValue={row.category}>
+              {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label className="block">عنوان الطلب
+            <input name="title" className={field} required maxLength={160} defaultValue={row.title} />
+          </label>
+          <label className="block">تفاصيل الطلب
+            <textarea name="description" className={field} required maxLength={4000} defaultValue={row.description} />
+          </label>
+          <label className="flex items-center gap-2">
+            <input name="urgent" type="checkbox" value="true" defaultChecked={row.urgent} /> طلب عاجل
+          </label>
+        </>} />
       {row.decision_note && <p className="whitespace-pre-wrap break-words"><strong>ملاحظة الإدارة</strong> · {row.decision_note}</p>}
       {admin && (edit?.id === row.id ? (
         <form onSubmit={event => { event.preventDefault(); void manageRequest(edit, false); }}>

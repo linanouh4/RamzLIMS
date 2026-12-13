@@ -2,6 +2,7 @@
 "use client";
 
 import BackButton from "@/components/BackButton";
+import RevisionFollowups from "@/components/RevisionFollowups";
 import { useUiText } from "@/lib/uiText";
 import { contractPrintFooter } from "@/components/contractPrintFooter";
 import { contractLetterhead } from "@/components/contractLetterhead";
@@ -10,6 +11,7 @@ import { useRouter } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
+import { useLinkedRevision } from "@/lib/useLinkedRevision";
 import { getQualityBranchView } from "@/lib/qualityBranchView";
 import QRCode from "qrcode";
 type CurrentUser = {
@@ -117,6 +119,7 @@ export default function ContractsPage() {
     {}
   );
 
+  const { target: revisionTarget, linkError } = useLinkedRevision("contract");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -153,7 +156,7 @@ export default function ContractsPage() {
 
   useEffect(() => {
     initializePage();
-  }, []);
+  }, [revisionTarget]);
 
   useEffect(() => {
     if (!success && !error) {
@@ -246,6 +249,7 @@ export default function ContractsPage() {
       query = query.eq("branch_id", qualityBranch ?? user.branch_id);
     }
 
+    if (revisionTarget) query = query.eq("id", revisionTarget);
     const { data, error: contractsError } = await query;
 
     if (contractsError) {
@@ -1666,6 +1670,14 @@ ${contractPrintFooter}
                                 </button>
                               )}
 
+                              {canManage && <RevisionFollowups kind="contract" id={contract.id} openOnLoad={revisionTarget === contract.id} disabled={saving}
+                                canReturn={contract.status !== "Finalized" && signing?.status !== "Finalized" &&
+                                  ((isAdmin && Number(currentUser?.id) === 1) || (isTechnicalManager &&
+                                    Number(currentUser?.id) === 4 && Number(currentUser?.branch_id) === 1 && Number(contract.branch_id) === 1))}
+                                fields={<p className="text-sm text-slate-700">
+                                  {signing?.customer_signed_at ? "أرسلي ردّك على الملاحظة. أي تغيير في العقد الموقّع يمرّ عبر إعادة التوقيع."
+                                    : "إذا لزم تغيير بيانات العقد، احفظي التعديل من زر تعديل قبل إعادة الإرسال."}
+                                </p>} />}
                               {canDelete && (
                                 <button
                                   type="button"
@@ -1687,6 +1699,9 @@ ${contractPrintFooter}
             </div>
           )}
         </div>
+
+        {revisionTarget && <a className="underline" href="/contracts">عرض جميع العقود</a>}
+        {linkError && <p role="alert">تعذّر فتح العقد من الإشعار.</p>}
 
         {openModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">

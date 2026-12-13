@@ -1,5 +1,6 @@
 "use client";
 
+import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import ExcelDownload from "@/components/ExcelDownload";
@@ -141,7 +142,7 @@ function Transactions() {
   const admin = role === "admin";
   const assignedBranch = role === "branch_manager" ? user?.branch_id : null;
   const { branches, branchName } = useFinanceBranches();
-  const [branch, setBranch] = useState("");
+  const [branch, setBranch] = useState(() => getPreferredBranch());
   const [creating, setCreating] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [page, setPage] = useState(0);
@@ -455,6 +456,7 @@ function Transactions() {
             {allowedBranches.length > 1 && <label className="min-w-0 grow text-sm font-medium">
               الفرع
               <select className={field} value={branch} disabled={busy || loading} onChange={event => {
+                savePreferredBranch(event.target.value);
                 setBranch(event.target.value);
                 setPage(0);
                 setMore(false);

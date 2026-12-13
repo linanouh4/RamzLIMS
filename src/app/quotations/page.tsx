@@ -1,5 +1,6 @@
 "use client";
 
+import { getPreferredBranch } from "@/lib/branchPreference";
 import BackButton from "@/components/BackButton";
 import ExcelDownload from "@/components/ExcelDownload";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -30,7 +31,7 @@ function quotationsQuery(user: ReturnType<typeof getSavedUser>) {
   const qualityBranch = getQualityBranchView(user);
   if (qualityBranch !== null) return query.eq("branch_id", qualityBranch);
   if (user?.role?.trim().toLowerCase() === "admin") {
-    const savedBranch = sessionStorage.getItem("ramz.admin.clientBranch");
+    const savedBranch = getPreferredBranch(user);
     const branchId = savedBranch && /^[1-9]\d*$/.test(savedBranch) ? Number(savedBranch) : 0;
     if (branchId > 0 && Number.isSafeInteger(branchId)) return query.eq("branch_id", branchId);
   }

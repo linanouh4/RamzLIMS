@@ -1,14 +1,17 @@
 "use client";
 
+import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference";
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import BackButton from "@/components/BackButton";
+import RevisionFollowups from "@/components/RevisionFollowups";
 import ExcelDownload from "@/components/ExcelDownload";
 import { allExcelRows, excelNumber, excelRiyadhTime } from "@/lib/excelExport";
 import { useLanguage } from "@/components/LanguageProvider";
 import { getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
+import { useLinkedRevision } from "@/lib/useLinkedRevision";
 import { canManageQurayyatCustody, financeSecondary, riyadhDate } from "../finance/finance-ui";
 
 const roles = ["branch_manager", "accountant", "lab_manager", "admin"];
@@ -62,13 +65,14 @@ function Signature({ label, name, signature, at }: { label: string; name: string
 }
 
 function Advances() {
+  const { target: revisionTarget, linkError } = useLinkedRevision("advance");
   const actor = getSavedUser();
   const { language } = useLanguage();
   const role = actor?.role.trim().toLowerCase();
   const isBranchManager = role === "branch_manager";
   const [branches, setBranches] = useState<{ id: number; name: string }[] | null>(null);
   const [branchError, setBranchError] = useState("");
-  const [selectedBranch, setSelectedBranch] = useState("");
+  const [selectedBranch, setSelectedBranch] = useState(() => getPreferredBranch());
   const [month, setMonth] = useState(() => riyadhDate().slice(0, 7));
   const branchId = isBranchManager ? actor?.branch_id || "" : selectedBranch;
   const [list, setList] = useState<{ rows: Advance[]; error: string } | null>(null);
@@ -94,18 +98,18 @@ function Advances() {
 
   const { start, end } = advanceMonthBounds(month) ?? {};
   useEffect(() => {
-    if (!branchId || !start || !end) return;
+    if (!revisionTarget && (!branchId || !start || !end)) return;
     let active = true;
     async function loadRequests() {
-      const { data, error } = await supabase.from("branch_advances").select("*,branches(*)")
-        .eq("branch_id", branchId)
-        .gte("requested_at", start).lt("requested_at", end)
-        .order("id", { ascending: false });
+      const base = supabase.from("branch_advances").select("*,branches(*)").order("id", { ascending: false });
+      const { data, error } = await (revisionTarget
+        ? base.eq("id", revisionTarget)
+        : base.eq("branch_id", branchId).gte("requested_at", start!).lt("requested_at", end!));
       if (active) setList({ rows: (data ?? []) as Advance[], error: error?.message ?? "" });
     }
     void loadRequests();
     return () => { active = false; };
-  }, [branchId, start, end, revision]);
+  }, [branchId, start, end, revision, revisionTarget]);
 
   function refresh() {
     setList(null);
@@ -113,7 +117,7 @@ function Advances() {
   }
 
   const rows = list?.rows ?? [];
-  const hasFilters = Boolean(branchId && start && end);
+  const hasFilters = Boolean(revisionTarget || (branchId && start && end));
   const loading = hasFilters && list === null;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -221,6 +225,7 @@ function Advances() {
           <select value={selectedBranch} disabled={busy}
             className="mt-1 block min-h-11 w-full rounded border border-slate-300 p-2"
             onChange={event => {
+              savePreferredBranch(event.target.value);
               setSelectedBranch(event.target.value);
               setList(null);
               setError("");
@@ -241,6 +246,8 @@ function Advances() {
           }} />
       </label>
     </section>
+    {revisionTarget && <a className="underline" href="/branch-advances">عرض جميع العهد</a>}
+    {linkError && <p role="alert">تعذّر فتح العهدة من الإشعار.</p>}
     {isBranchManager && !branchId && <p>حسابك غير مرتبط بفرع.</p>}
     {actor?.branch_id && role === "branch_manager" && <form onSubmit={submit} className="space-y-3 rounded-lg border bg-white p-4">
       <label className="block">المبلغ المطلوب (ريال سعودي)
@@ -273,6 +280,18 @@ function Advances() {
         <button disabled={busy} onClick={() => void approve(row, "lab_manager")} className="rounded bg-blue-800 px-4 py-2 text-white disabled:opacity-50">اعتماد مدير المختبر</button>}
       {role === "branch_manager" && Number(actor?.id) === row.requester_id && !row.requester_signature &&
         <button type="button" disabled={busy} onClick={() => void resign(row)} className="rounded bg-blue-800 px-4 py-2 text-white">توقيع الطلب المعدّل</button>}
+      <RevisionFollowups kind="advance" id={row.id} openOnLoad={revisionTarget === row.id} disabled={busy}
+        canReturn={(role === "accountant" || labManager) && !row.lab_manager_at}
+        onChange={() => setRevision(value => value + 1)} fields={<>
+          <label className="block">المبلغ المطلوب (ريال سعودي)
+            <input name="amount" type="number" min="0.01" max="9999999999.99" step="0.01" required
+              className="mt-1 block w-full rounded border p-2" defaultValue={row.amount} />
+          </label>
+          <label className="block">الغرض من الصرف
+            <textarea name="purpose" required maxLength={2000}
+              className="mt-1 block w-full rounded border p-2" defaultValue={row.purpose} />
+          </label>
+        </>} />
       {admin && (edit?.id === row.id ? (
         <form className="space-y-3 rounded border p-3" onSubmit={event => {
           event.preventDefault();

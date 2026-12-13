@@ -1,5 +1,6 @@
 "use client";
 
+import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import BackButton from "@/components/BackButton";
@@ -42,6 +43,8 @@ const kinds: Record<string, [string, string]> = {
   drilling_ready: ["مهمة جسات جاهزة لإعداد المسودة", "Drilling task ready for drafting"],
   drilling_submitted: ["مسودة جسات جاهزة للمراجعة", "Drilling draft ready for review"],
   drilling_reviewed: ["تمت مراجعة مسودة الجسات", "Drilling draft reviewed"],
+  revision_requested: ["معاملة تحتاج استكمالًا", "Changes requested"],
+  revision_resubmitted: ["تمت إعادة إرسال المعاملة للمراجعة", "Item resubmitted for review"],
   branch_request_created: ["طلب فرع جديد", "New branch request"],
   branch_request_accountant_approved: ["وافق المحاسب على طلب الفرع", "Accountant approved the branch request"],
   branch_request_updated: ["تغيّرت حالة طلب الفرع", "Branch request status updated"],
@@ -64,6 +67,8 @@ type Notice = {
   read_at: string | null;
 };
 
+type BranchCount = { branch_id: number; unread_count: number };
+
 const pageSize = 30;
 const publicKey = process.env.NEXT_PUBLIC_RAMZ_VAPID_PUBLIC_KEY;
 
@@ -72,6 +77,10 @@ function Inbox() {
   const ar = language === "ar";
   const t = (a: string, e: string) => ar ? a : e;
   const router = useRouter();
+  const qualityView = hasQualityBranchView(getSavedUser());
+  const [branchCounts, setBranchCounts] = useState<BranchCount[]>([]);
+  const [selectedBranch, setSelectedBranch] = useState<number | null>(() =>
+    getQualityBranchView(getSavedUser()) ?? (Number(getPreferredBranch()) || null));
   const [rows, setRows] = useState<Notice[]>([]);
   const [branches, setBranches] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState(true);
@@ -86,24 +95,42 @@ function Inbox() {
     calendar: "gregory", timeZone: "Asia/Riyadh", dateStyle: "short", timeStyle: "short",
   });
 
-  async function load(before?: number) {
+  async function listBranchCounts() {
+    const { data, error } = await supabase.rpc("ramz_notification_branch_counts");
+    if (error) throw error;
+    return (data ?? []) as BranchCount[];
+  }
+
+  async function load(branchId: number | null, before?: number) {
     setLoading(true);
     setLoadError(false);
-    const activeBranch = getQualityBranchView(getSavedUser());
     try {
+      let activeBranch = branchId;
+      if (before === undefined) {
+        const counts = await listBranchCounts();
+        setBranchCounts(counts);
+        activeBranch ??= counts.find(item => Number(item.unread_count) > 0)?.branch_id ?? counts[0]?.branch_id ?? null;
+        setSelectedBranch(activeBranch);
+        if (activeBranch === null) {
+          setRows([]);
+          setMore(false);
+          return;
+        }
+      }
       if (before === undefined) {
         setReadError(false);
         try {
           const { error } = await supabase.rpc("ramz_mark_inbox_read", { p_branch_id: activeBranch });
           if (error) throw error;
           window.dispatchEvent(new Event("ramz:notifications-read"));
+          await listBranchCounts().then(setBranchCounts).catch(() => undefined);
         } catch {
           setReadError(true);
         }
       }
       let query = supabase.from("ramz_notifications")
         .select("id, branch_id, kind, link, created_at, read_at").order("id", { ascending: false }).limit(pageSize + 1);
-      if (activeBranch !== null) query = query.eq("branch_id", activeBranch);
+      query = query.eq("branch_id", activeBranch);
       if (before !== undefined) query = query.lt("id", before);
       const { data, error } = await query;
       if (error) throw error;
@@ -118,7 +145,7 @@ function Inbox() {
   }
 
   useEffect(() => {
-    void load();
+    void load(selectedBranch);
     let active = true;
     void Promise.resolve(supabase.from("branches").select("id,name")).then(({ data }) => {
       if (active && data) setBranches(Object.fromEntries(data.map(branch => [branch.id, branch.name])));
@@ -172,7 +199,9 @@ function Inbox() {
     } catch {
       // The record link stays available if updating the read receipt fails.
     } finally {
-      if (/^\/(?:[a-z0-9-]+\/)*[a-z0-9-]+$/.test(notice.link)) router.push(notice.link);
+      const revisionLink = (notice.kind === "revision_requested" || notice.kind === "revision_resubmitted")
+        && /^\/(?:branch-requests|branch-advances|contracts)\?revision=[1-9]\d*$/.test(notice.link);
+      if (revisionLink || /^\/(?:[a-z0-9-]+\/)*[a-z0-9-]+$/.test(notice.link)) router.push(notice.link);
       else setOpening(null);
     }
   }
@@ -182,18 +211,33 @@ function Inbox() {
       <header className="flex flex-wrap items-center gap-3">
         <BackButton href={getSavedUser()?.role === "technician" ? "/technician" : "/dashboard"} />
         <h1 className="text-2xl font-bold">{t("الإشعارات", "Notifications")}</h1>
-        {hasQualityBranchView(getSavedUser()) && <label className="flex items-center gap-2">
-          {t("الفرع", "Branch")}
-          <select className="rounded border p-2" value={getQualityBranchView(getSavedUser()) ?? 1}
+        {(qualityView || selectedBranch !== null || branchCounts.length > 0) && <label className="flex items-center gap-2">
+          {t("إشعارات الفرع", "Branch notifications")}
+          <select className="rounded border p-2" value={selectedBranch ?? ""} disabled={loading}
             onChange={event => {
-              setQualityBranchView(getSavedUser(), Number(event.target.value));
-              window.location.reload();
+              const branch = Number(event.target.value);
+              if (qualityView) {
+                setQualityBranchView(getSavedUser(), branch);
+                window.location.reload();
+              } else {
+                savePreferredBranch(event.target.value);
+                setRows([]);
+                void load(branch);
+              }
             }}>
-            <option value={1}>{t("القريات", "Al Qurayyat")}</option>
-            <option value={4}>{t("سكاكا", "Sakaka")}</option>
+            {(qualityView ? [1, 4].map(branch_id => ({
+              branch_id, unread_count: branchCounts.find(item => item.branch_id === branch_id)?.unread_count ?? 0,
+            })) : selectedBranch !== null && !branchCounts.some(item => item.branch_id === selectedBranch)
+              ? [{ branch_id: selectedBranch, unread_count: 0 }, ...branchCounts]
+              : branchCounts).map(item => (
+              <option key={item.branch_id} value={item.branch_id}>
+                {branches[item.branch_id] ?? (item.branch_id === 1 ? t("القريات", "Al Qurayyat") : item.branch_id === 4 ? t("سكاكا", "Sakaka") : `${t("فرع", "Branch")} ${item.branch_id}`)}
+                {Number(item.unread_count) > 0 ? ` (${item.unread_count})` : ""}
+              </option>
+            ))}
           </select>
         </label>}
-        <button type="button" disabled={loading} onClick={() => void load()}
+        <button type="button" disabled={loading} onClick={() => void load(selectedBranch)}
           className="ms-auto rounded border px-3 py-2">{t("تحديث", "Refresh")}</button>
       </header>
       <section className="rounded-xl border bg-white p-4">
@@ -224,7 +268,7 @@ function Inbox() {
           </li>
         ))}
       </ul>
-      {more && <button type="button" disabled={loading} onClick={() => void load(rows.at(-1)?.id)}
+      {more && <button type="button" disabled={loading} onClick={() => void load(selectedBranch, rows.at(-1)?.id)}
         className="rounded border px-4 py-2">{t("إشعارات أقدم", "Older notifications")}</button>}
     </main>
   );

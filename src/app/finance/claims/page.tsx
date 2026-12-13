@@ -1,5 +1,6 @@
 "use client";
 
+import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference";
 import { useEffect, useState } from "react";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import BackButton from "@/components/BackButton";
@@ -20,7 +21,7 @@ function FinancialClaims() {
   const qualityReader = role === "quality_manager";
   const branchOnly = branchWriter || qualityReader;
   const { branches, branchName } = useFinanceBranches();
-  const [branch, setBranch] = useState("");
+  const [branch, setBranch] = useState(() => getPreferredBranch());
   const multiBranchQuality = qualityReader && Number(actor?.id) === 8 && Number(actor?.branch_id) === 1;
   const [qualityBranch, setQualityBranch] = useState(() => getQualityBranchView(actor));
   const assignedBranch = multiBranchQuality ? qualityBranch : branchOnly ? actor?.branch_id : null;
@@ -143,6 +144,7 @@ function FinancialClaims() {
         <label className="block max-w-sm">الفرع
           <select className={financeField} value={branch} disabled={opening} onChange={event => {
             setListError("");
+            savePreferredBranch(event.target.value);
             setBranch(event.target.value);
             changePage(0);
           }}>

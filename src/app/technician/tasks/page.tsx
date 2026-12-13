@@ -1,5 +1,6 @@
 "use client";
 
+import { needsFieldEntry } from "@/lib/fieldTaskTypes";
 import BackButton from "@/components/BackButton";
 import { useUiText } from "@/lib/uiText";
 import { useEffect, useState } from "react";
@@ -111,7 +112,7 @@ export default function TechnicianTasksPage() {
 
                   <button
   onClick={() => {
-    if (task.test_type === "soil-drilling") { router.push("/technician"); } else if (task.test_type === "electrical-density") { router.push(`/technician/tests/${task.id}/electrical-density`); } else if (task.test_type === "field-density" || task.task_name === "Field Density") {
+    if (needsFieldEntry(task.test_type)) { router.push("/technician"); } else if (task.test_type === "electrical-density") { router.push(`/technician/tests/${task.id}/electrical-density`); } else if (task.test_type === "field-density" || task.task_name === "Field Density") {
       router.push(`/technician/tests/${task.id}/field-density`);
     } else {
       router.push(`/technician/tests/${task.id}`);

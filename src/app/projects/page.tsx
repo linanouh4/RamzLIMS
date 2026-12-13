@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { supabase } from "@/lib/supabase";
 import { getSavedUser } from "@/lib/auth";
+import { getPreferredBranch } from "@/lib/branchPreference";
 
 type CurrentUser = {
   id: number;
@@ -202,7 +203,8 @@ export default function ProjectsPage() {
 
   function projectQuery(user: CurrentUser) {
     const query = supabase.from("projects").select("*").order("id", { ascending: false });
-    return user.role === "admin" ? query : query.eq("branch_id", user.branch_id);
+    const branch = user.role === "admin" ? Number(getPreferredBranch(user)) || null : user.branch_id;
+    return branch === null && user.role === "admin" ? query : query.eq("branch_id", branch);
   }
 
   async function projectSheets() {
@@ -590,12 +592,10 @@ export default function ProjectsPage() {
             </h1>
 
             <p className="text-gray-500 mt-1">
-              {currentUser?.role ===
-              "branch_manager"
-                ? ui("Manage projects for your branch.")
-                : currentUser?.role ===
-                  "admin"
-                ? ui("Manage all company projects.")
+              {currentUser?.role === "admin"
+                ? getPreferredBranch(currentUser)
+                  ? language === "ar" ? "مشاريع الفرع المختار من لوحة التحكم" : "Projects for the selected dashboard branch"
+                  : ui("Manage all company projects.")
                 : ui("Manage projects for your branch.")}
             </p>
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference";
 import { useUiText } from "@/lib/uiText";
 import { loadQualitySamples } from "@/lib/qualityBranchSamples";
 import { useEffect, useRef, useState } from "react";
@@ -77,7 +78,7 @@ export default function Dashboard() {
     if (qualityBranch !== null) {
       setSelectedBranchId(qualityBranch);
     } else if (role === "admin") {
-      setSelectedBranchId(null);
+      setSelectedBranchId(Number(getPreferredBranch(savedUser)) || null);
     } else {
       // مدير الفرع يبدأ على فرعه فقط
       const branchId =
@@ -94,13 +95,7 @@ export default function Dashboard() {
     if (user) void loadDashboard(user, selectedBranchId);
   }, [user, selectedBranchId]);
 
-  useEffect(() => {
-    if (user?.role?.trim().toLowerCase() !== "admin") return;
-    sessionStorage.setItem(
-      "ramz.admin.clientBranch",
-      selectedBranchId === null ? "" : String(selectedBranchId)
-    );
-  }, [user, selectedBranchId]);
+
 
   async function loadDashboard(
     currentUser: any,
@@ -525,6 +520,8 @@ export default function Dashboard() {
                       const value = e.target.value;
                       if (canChooseQualityBranch) {
                         setQualityBranchView(user, Number(value));
+                      } else if (isAdmin) {
+                        savePreferredBranch(value === "all" ? "" : value, user);
                       }
 
                       if (value === "all") {
@@ -538,6 +535,8 @@ export default function Dashboard() {
                     className="border border-gray-300 rounded-lg px-4 py-3 w-full min-w-0 bg-white font-semibold sm:w-auto sm:min-w-[220px]"
                   >
 
+                    {isAdmin && selectedBranchId !== null && !BRANCHES.some(branch => branch.id === selectedBranchId) &&
+                      <option value={selectedBranchId}>{ui("الفرع")} {selectedBranchId}</option>}
                     {isAdmin && <option value="all">
                       🌍 {language === "ar" ? "كل الفروع" : "All Branches"}
                     </option>}

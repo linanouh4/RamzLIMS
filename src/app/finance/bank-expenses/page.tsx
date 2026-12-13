@@ -1,5 +1,6 @@
 "use client";
 
+import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import BackButton from "@/components/BackButton";
 import ExcelDownload from "@/components/ExcelDownload";
@@ -35,7 +36,7 @@ async function loadExpenses(month: string, branch: string, offset: number) {
 function BankExpenseLedger() {
   const { branches, branchName } = useFinanceBranches();
   const [month, setMonth] = useState(() => riyadhDate().slice(0, 7));
-  const [branch, setBranch] = useState("");
+  const [branch, setBranch] = useState(() => getPreferredBranch());
   const [page, setPage] = useState(0);
   const [refresh, setRefresh] = useState(0);
   const [list, setList] = useState<BankExpenseList | null>(null);
@@ -135,7 +136,6 @@ function BankExpenseLedger() {
       }
       setEditor(null);
       setMonth(expense.expense_date.slice(0, 7));
-      if (branch) setBranch(String(expense.branch_id));
       setStatus(editor.expense ? "تم حفظ التعديل." : "تم تسجيل المصروف البنكي.");
       reload(0);
     });
@@ -205,6 +205,7 @@ function BankExpenseLedger() {
       <section className={`${financePanel} grid gap-3 sm:grid-cols-3`} aria-label="تصفية المصاريف البنكية">
         <label>الفرع
           <select className={financeField} value={branch} disabled={busy || Boolean(editor)} onChange={event => {
+            savePreferredBranch(event.target.value);
             setBranch(event.target.value);
             reload(0);
           }}>

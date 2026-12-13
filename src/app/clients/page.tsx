@@ -1,5 +1,6 @@
 "use client";
 
+import { getPreferredBranch } from "@/lib/branchPreference";
 import BackButton from "@/components/BackButton";
 import ExcelDownload from "@/components/ExcelDownload";
 import { excelBranchName, excelRiyadhTime } from "@/lib/excelExport";
@@ -139,7 +140,7 @@ export default function ClientsPage() {
         );
       } else if (String(current.role).trim().toLowerCase() === "admin") {
         const branch = new URLSearchParams(window.location.search).get("branch")
-          ?? sessionStorage.getItem("ramz.admin.clientBranch");
+          ?? getPreferredBranch(current);
         const branchId = branch && /^[1-9]\d*$/.test(branch) ? Number(branch) : null;
         setViewBranchId(branchId);
         if (branchId !== null && Number.isSafeInteger(branchId)) {

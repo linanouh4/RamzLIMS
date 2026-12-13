@@ -1,5 +1,6 @@
 "use client";
 
+import { needsFieldEntry } from "@/lib/fieldTaskTypes";
 import BackButton from "@/components/BackButton";
 import { useUiText } from "@/lib/uiText";
 import { useEffect, useState } from "react";
@@ -376,7 +377,7 @@ return (
                       />
                     </label>
 
-                    {task.test_type !== "soil-drilling" && (
+                    {!needsFieldEntry(task.test_type) && (
                       <a
   href={
     task.test_type === "electrical-density" ? `/technician/tests/${task.id}/electrical-density` : task.test_type === "field-density"

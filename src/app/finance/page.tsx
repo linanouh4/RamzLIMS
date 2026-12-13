@@ -1,5 +1,6 @@
 "use client";
 
+import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -66,7 +67,7 @@ const number = new Intl.NumberFormat("ar-SA");
 function FinanceSummary() {
   const canManageCustody = canManageQurayyatCustody(getSavedUser());
   const [month, setMonth] = useState(() => riyadhDate().slice(0, 7));
-  const [branch, setBranch] = useState("");
+  const [branch, setBranch] = useState(() => getPreferredBranch());
   const [rows, setRows] = useState<SummaryRow[] | null>(null);
   const [error, setError] = useState(false);
   const [payments, setPayments] = useState<ExternalPayment[]>([]);
@@ -134,7 +135,6 @@ function FinanceSummary() {
           });
           setPayments(external);
           setRows(nextRows);
-          setBranch(previous => nextRows.some(row => String(row.branch_id) === previous) ? previous : "");
         }
       } catch {
         if (active) setError(true);
@@ -207,8 +207,14 @@ function FinanceSummary() {
         <label className="grid min-w-0 gap-1 text-sm font-medium">
           الفرع
           <select className={financeField} value={branch} disabled={!rows?.length}
-            onChange={event => setBranch(event.target.value)}>
+            onChange={event => {
+              savePreferredBranch(event.target.value);
+              setBranch(event.target.value);
+            }}>
             <option value="">كل الفروع المتاحة</option>
+            {branch && !rows?.some(row => String(row.branch_id) === branch) &&
+              <option value={branch}>{branchName(branch)}</option>}
+
             {rows?.map(row => (
               <option key={row.branch_id} value={String(row.branch_id)}>{branchName(row.branch_id)}</option>
             ))}
