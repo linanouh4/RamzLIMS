@@ -1,5 +1,6 @@
 "use client";
 
+import { canOpenConcreteForm, fieldTaskDestination } from "@/lib/fieldTaskTypes";
 import BackButton from "@/components/BackButton";
 import { useUiText } from "@/lib/uiText";
 import { useEffect, useMemo, useState } from "react";
@@ -77,6 +78,8 @@ export default function ConcreteTestPage() {
   const [testedByName, setTestedByName] = useState("");
 
   const [loading, setLoading] = useState(true);
+  const [verifiedTaskId, setVerifiedTaskId] = useState<number | null>(null);
+  const [taskFormError, setTaskFormError] = useState("");
 
   const [saving, setSaving] = useState(false);
 
@@ -140,11 +143,33 @@ export default function ConcreteTestPage() {
           }));
         }
 
-        if (!Number.isNaN(taskId) && taskId > 0) {
-          await loadDraft(parsedUser);
+        setLoading(true);
+        setVerifiedTaskId(null);
+        setTaskFormError("");
+        setDraftId(null);
+
+        if (!Number.isSafeInteger(taskId) || taskId < 1) {
+          setTaskFormError("رقم المهمة غير صحيح");
+          return;
         }
+
+        const { data: task, error } = await supabase.from("tasks")
+          .select("id,test_type,task_name").eq("id", taskId).maybeSingle();
+        if (error || !task) {
+          setTaskFormError("تعذّر تحميل المهمة.");
+          return;
+        }
+
+        const hasAssignedType = Boolean(task.test_type?.trim());
+        if ((hasAssignedType || fieldTaskDestination(task).hasForm) && !canOpenConcreteForm(task, false)) {
+          setTaskFormError("المهمة غير مخصّصة لفحص قوة الخرسانة. افتح النموذج من بطاقة المهمة.");
+          return;
+        }
+
+        await loadDraft(parsedUser, task);
       } catch (error) {
         console.error("INITIALIZE ERROR:", error);
+        setTaskFormError("تعذّر تحميل المهمة.");
       } finally {
         setLoading(false);
       }
@@ -158,14 +183,14 @@ export default function ConcreteTestPage() {
   // =========================================================
 
   useEffect(() => {
-    if (!loading && shouldPrint) {
+    if (!loading && shouldPrint && verifiedTaskId === taskId) {
       const timer = setTimeout(() => {
         window.print();
       }, 1000);
 
       return () => clearTimeout(timer);
     }
-  }, [loading, shouldPrint]);
+  }, [loading, shouldPrint, taskId, verifiedTaskId]);
 
   // =========================================================
   // UPDATE FORM
@@ -330,7 +355,8 @@ export default function ConcreteTestPage() {
   // =========================================================
 
   async function loadDraft(
-    currentUser: User | null
+    currentUser: User | null,
+    task: { id: number; test_type?: string | null; task_name?: string | null },
   ) {
     try {
       console.log(
@@ -369,13 +395,15 @@ export default function ConcreteTestPage() {
           error
         );
 
-        alert(
-          ui("خطأ في تحميل نموذج الفحص:\n") +
-            error.message
-        );
-
+        setTaskFormError("تعذّر تحميل نموذج الفحص.");
         return;
       }
+
+      if (!canOpenConcreteForm(task, Boolean(draft))) {
+        setTaskFormError("المهمة غير مخصّصة لفحص قوة الخرسانة. افتح النموذج من بطاقة المهمة.");
+        return;
+      }
+      setVerifiedTaskId(task.id);
 
       console.log(
         "📋 CONCRETE TEST:",
@@ -699,6 +727,8 @@ export default function ConcreteTestPage() {
         "LOAD DRAFT UNEXPECTED ERROR:",
         error
       );
+      setVerifiedTaskId(null);
+      setTaskFormError("تعذّر تحميل نموذج الفحص.");
     }
   }
 
@@ -707,13 +737,7 @@ export default function ConcreteTestPage() {
   // =========================================================
 
   async function saveTest(): Promise<boolean> {
-    if (!taskId || Number.isNaN(taskId)) {
-      alert(
-        ui("رقم المهمة غير صحيح")
-      );
-
-      return false;
-    }
+    if (verifiedTaskId !== taskId) return false;
 
     setSaving(true);
 
@@ -1174,6 +1198,17 @@ export default function ConcreteTestPage() {
           <div>
             {ui("جاري تحميل نموذج الفحص...")}
           </div>
+        </div>
+      </ProtectedRoute>
+    );
+  }
+
+  if (verifiedTaskId !== taskId) {
+    return (
+      <ProtectedRoute>
+        <div className="space-y-4 p-6">
+          <BackButton onClick={() => router.back()} />
+          <p role="alert">{ui(taskFormError || "تعذّر تحميل نموذج الفحص.")}</p>
         </div>
       </ProtectedRoute>
     );

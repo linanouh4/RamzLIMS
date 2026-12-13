@@ -1,5 +1,6 @@
 "use client";
 
+import { fieldTaskDestination } from "@/lib/fieldTaskTypes";
 import BackButton from "@/components/BackButton";
 import { useUiText } from "@/lib/uiText";
 import { useEffect, useState } from "react";
@@ -13,6 +14,7 @@ type Task = {
   id: number;
   technician_id: number;
   task_name: string;
+  test_type?: string | null;
   task_description?: string | null;
   priority?: string | null;
   status?: string | null;
@@ -104,7 +106,9 @@ function printTask(taskId: number) {
 
             <div className="space-y-5">
 
-              {tasks.map((task) => (
+              {tasks.map((task) => {
+                const destination = fieldTaskDestination(task);
+                return (
 
                 <div
               key={task.id}
@@ -121,6 +125,8 @@ function printTask(taskId: number) {
                     <h2 className="text-xl font-bold text-gray-800">
                       {task.task_name}
                     </h2>
+
+                    {destination.name && <p className="mt-1 text-sm text-slate-700">{ui(destination.name)}</p>}
 
                     <p className="text-gray-600 mt-2">
                       {task.task_description ||
@@ -150,14 +156,10 @@ function printTask(taskId: number) {
                   <div className="ramz-worksheet-actions flex flex-wrap gap-3 print:hidden">
 
                     <button
-                      onClick={() =>
-                        router.push(
-                          `/technician/tests/${task.id}`
-                        )
-                      }
+                      onClick={() => router.push(destination.href)}
                       className="bg-blue-700 hover:bg-blue-800 text-white px-5 py-3 rounded-lg"
                     >
-                      {ui("🧪 فتح نموذج الفحص")}
+                      {ui(destination.hasForm ? "🧪 فتح نموذج الفحص" : "فتح المهمة")}
                     </button>
 
                     <button
@@ -209,7 +211,8 @@ function printTask(taskId: number) {
 
                 </div>
 
-              ))}
+                );
+              })}
 
             </div>
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { canOpenBranchRequests, getBranchRequestSubmissionBranch } from "@/lib/branchRequestPermissions";
 import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import BackButton from "@/components/BackButton";
@@ -28,6 +29,7 @@ type Status = keyof typeof statuses;
 type BranchRequest = {
   id: number;
   branch_id: number;
+  requested_by: number | null;
   requester_name: string;
   category: keyof typeof categories;
   title: string;
@@ -66,7 +68,8 @@ function Requests() {
   const accountant = role === "accountant";
   const admin = role === "admin";
   const canReview = admin || labManager || accountant;
-  const canSubmit = role === "branch_manager" && Boolean(actor?.branch_id);
+  const submissionBranch = getBranchRequestSubmissionBranch(actor);
+  const canSubmit = submissionBranch !== null;
   const [rows, setRows] = useState<BranchRequest[]>([]);
   const [branches, setBranches] = useState<Record<number, string>>({});
   const [filter, setFilter] = useState(() => getPreferredBranch());
@@ -90,9 +93,10 @@ function Requests() {
     setLoadError(false);
     try {
       let query = supabase.from("branch_requests").select(
-        "id,branch_id,requester_name,category,title,description,urgent,status,decision_note,created_at,updated_at,accountant_approved_name,accountant_approved_at,lab_approved_name,lab_approved_at"
+        "id,branch_id,requested_by,requester_name,category,title,description,urgent,status,decision_note,created_at,updated_at,accountant_approved_name,accountant_approved_at,lab_approved_name,lab_approved_at"
       ).order("id", { ascending: false }).limit(size + 1);
       if (revisionTarget) query = query.eq("id", revisionTarget);
+      else if (!canReview && submissionBranch !== null) query = query.eq("branch_id", submissionBranch);
       else if (branch) query = query.eq("branch_id", Number(branch));
       if (before !== undefined) query = query.lt("id", before);
       const { data, error } = await query;
@@ -111,7 +115,7 @@ function Requests() {
   useEffect(() => {
     void load(filter);
     return () => { queryVersion.current++; };
-  }, [filter, revisionTarget]);
+  }, [filter, revisionTarget, canReview, submissionBranch]);
 
   useEffect(() => {
     let active = true;
@@ -136,7 +140,10 @@ function Requests() {
       setTitle("");
       setDescription("");
       setUrgent(false);
-      setMessage(`تم إرسال الطلب رقم ${data}.`);
+      const hiddenByFilter = canReview && filter && Number(filter) !== submissionBranch;
+      setMessage(hiddenByFilter
+        ? `تم إرسال الطلب رقم ${data} لفرع القريات. اختر فرع القريات لعرضه.`
+        : `تم إرسال الطلب رقم ${data}.`);
       await load(filter);
     } catch (error) {
       setMessage(error && typeof error === "object" && "message" in error ? String(error.message) : "تعذّر إرسال الطلب.");
@@ -217,9 +224,9 @@ function Requests() {
   return <main dir="rtl" className="mx-auto max-w-5xl space-y-5 p-4 sm:p-8">
     <BackButton href="/dashboard" />
     <h1 className="text-2xl font-bold text-slate-900">طلبات الفروع</h1>
-    {canSubmit && <form className="rounded-xl border bg-white p-4" onSubmit={submit}>
+    {submissionBranch !== null && !revisionTarget && <form className="rounded-xl border bg-white p-4" onSubmit={submit}>
       <fieldset className="space-y-3" disabled={busy}>
-        <legend className="font-bold">طلب جديد · {branches[Number(actor?.branch_id)] ?? `فرع ${actor?.branch_id}`}</legend>
+        <legend className="font-bold">طلب جديد · {branches[submissionBranch] ?? (submissionBranch === 1 ? "فرع القريات" : `فرع ${submissionBranch}`)}</legend>
         <div className="grid gap-3 sm:grid-cols-2">
           <label>نوع الطلب
             <select className={field} value={category} onChange={event => setCategory(event.target.value as keyof typeof categories)}>
@@ -280,13 +287,13 @@ function Requests() {
               : row.status === "rejected" ? "لم تُسجّل موافقة" : "بانتظار الموافقة"}</dd>
           </div>)}
         </dl>}
-      {edit?.id !== row.id && (row.status === "pending" || row.status === "review") &&
+      {Number(row.requested_by) !== Number(actor?.id) && edit?.id !== row.id && (row.status === "pending" || row.status === "review") &&
         ((accountant && !row.accountant_approved_at) || (labManager && row.accountant_approved_at)) &&
         <button type="button" disabled={busy} className={button} onClick={() => void approve(row)}>
           {accountant ? "موافقة المحاسب" : "اعتماد مدير المختبر"}
         </button>}
       <RevisionFollowups kind="request" id={row.id} openOnLoad={revisionTarget === row.id} disabled={busy}
-        canReturn={(labManager || accountant) && (row.status === "pending" || row.status === "review")}
+        canReturn={Number(row.requested_by) !== Number(actor?.id) && (labManager || accountant) && (row.status === "pending" || row.status === "review")}
         onChange={() => load(filter)} fields={<>
           <label className="block">نوع الطلب
             <select className={field} name="category" defaultValue={row.category}>
@@ -364,5 +371,16 @@ function Requests() {
 }
 
 export default function Page() {
-  return <ProtectedRoute allowedRoles={["admin", "branch_manager", "accountant", "lab_manager"]}><Requests /></ProtectedRoute>;
+  return <ProtectedRoute allowedRoles={["admin", "branch_manager", "accountant", "lab_manager", "quality_manager", "technical_manager"]}>
+    <BranchRequestAccess />
+  </ProtectedRoute>;
+}
+
+function BranchRequestAccess() {
+  return canOpenBranchRequests(getSavedUser()) ? <Requests /> : (
+    <main dir="rtl" className="mx-auto max-w-5xl space-y-5 p-4 sm:p-8">
+      <BackButton href="/dashboard" />
+      <p role="alert">لا تتوفر صلاحية الدخول إلى طلبات الفروع لهذا الحساب.</p>
+    </main>
+  );
 }

@@ -1,9 +1,9 @@
 "use client";
 
-import { needsFieldEntry } from "@/lib/fieldTaskTypes";
+import { fieldTaskDestination } from "@/lib/fieldTaskTypes";
 import BackButton from "@/components/BackButton";
 import { useUiText } from "@/lib/uiText";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { supabase } from "@/lib/supabase";
 import { getSavedUser } from "@/lib/auth";
@@ -37,6 +37,17 @@ const [tasks, setTasks] = useState<Task[]>([]);
 const [taskImages, setTaskImages] = useState<TaskImage[]>([]);
 const [printingTask, setPrintingTask] = useState<number | null>(null);
 const [uploading, setUploading] = useState(false);
+const scrolledTask = useRef("");
+
+useEffect(() => {
+  const anchor = window.location.hash.slice(1);
+  if (!/^task-[1-9]\d*$/.test(anchor) || scrolledTask.current === anchor) return;
+  const taskCard = document.getElementById(anchor);
+  if (taskCard) {
+    scrolledTask.current = anchor;
+    taskCard.scrollIntoView({ block: "start" });
+  }
+}, [tasks]);
 
 const user = getSavedUser();
 
@@ -308,11 +319,14 @@ return (
 
           <div className="space-y-4">
 
-            {tasks.map((task) => (
+            {tasks.map((task) => {
+              const destination = fieldTaskDestination(task);
+              return (
 
               <div
                 key={task.id}
-                className={`ramz-task-card bg-white rounded-xl shadow p-4 sm:p-5 ${
+                id={`task-${task.id}`}
+                className={`ramz-task-card scroll-mt-20 bg-white rounded-xl shadow p-4 sm:p-5 ${
                   printingTask !== null &&
                   printingTask !== task.id
                     ? "hidden print:hidden"
@@ -323,6 +337,8 @@ return (
                 <h3 className="font-bold text-lg">
                   {task.task_name}
                 </h3>
+
+                {destination.name && <p className="mt-1 text-sm text-slate-700">{ui(destination.name)}</p>}
 
                 <p className="text-gray-600 mt-1">
                   {task.task_description ||
@@ -377,17 +393,13 @@ return (
                       />
                     </label>
 
-                    {!needsFieldEntry(task.test_type) && (
+                    {destination.hasForm && (
                       <a
-  href={
-    task.test_type === "electrical-density" ? `/technician/tests/${task.id}/electrical-density` : task.test_type === "field-density"
-      ? `/technician/tests/${task.id}/field-density`
-      : `/technician/tests/${task.id}`
-  }
-  className="bg-orange-600 hover:bg-orange-700 text-white px-4 py-2 rounded-lg block text-center"
->
-  {ui("🧪 تعبئة نموذج الفحص")}
-</a>
+                        href={destination.href}
+                        className="bg-orange-600 hover:bg-orange-700 text-white px-4 py-2 rounded-lg block text-center"
+                      >
+                        {ui("🧪 تعبئة نموذج الفحص")}
+                      </a>
                     )}
 
                     {/* اختصاص الجسات: الصور فقط */}
@@ -475,7 +487,8 @@ return (
 
               </div>
 
-            ))}
+              );
+            })}
 
           </div>
 

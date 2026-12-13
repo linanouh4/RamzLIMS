@@ -1,6 +1,6 @@
 "use client";
 
-import { needsFieldEntry } from "@/lib/fieldTaskTypes";
+import { fieldTaskDestination } from "@/lib/fieldTaskTypes";
 import BackButton from "@/components/BackButton";
 import { useUiText } from "@/lib/uiText";
 import { useEffect, useState } from "react";
@@ -71,7 +71,9 @@ export default function TechnicianTasksPage() {
         ) : (
           <div className="space-y-4">
 
-            {tasks.map((task) => (
+            {tasks.map((task) => {
+              const destination = fieldTaskDestination(task);
+              return (
               <div
                 key={task.id}
                 className="ramz-task-card bg-white border rounded-xl p-4 shadow sm:p-5"
@@ -84,6 +86,8 @@ export default function TechnicianTasksPage() {
                     <h2 className="text-xl font-bold">
                       {task.task_name}
                     </h2>
+
+                    {destination.name && <p className="mt-1 text-sm text-slate-700">{ui(destination.name)}</p>}
 
                     <p className="text-gray-600 mt-2">
                       {task.task_description || ui("لا يوجد وصف للمهمة")}
@@ -111,21 +115,16 @@ export default function TechnicianTasksPage() {
                   </div>
 
                   <button
-  onClick={() => {
-    if (needsFieldEntry(task.test_type)) { router.push("/technician"); } else if (task.test_type === "electrical-density") { router.push(`/technician/tests/${task.id}/electrical-density`); } else if (task.test_type === "field-density" || task.task_name === "Field Density") {
-      router.push(`/technician/tests/${task.id}/field-density`);
-    } else {
-      router.push(`/technician/tests/${task.id}`);
-    }
-  }}
-  className="bg-blue-700 hover:bg-blue-800 text-white px-5 py-2 rounded-lg"
->
-  {task.test_type === "soil-drilling" ? "فتح مهمة الجسات / Open drilling task" : ui("فتح الفحص")}
-</button>
+                    onClick={() => router.push(destination.href)}
+                    className="bg-blue-700 hover:bg-blue-800 text-white px-5 py-2 rounded-lg"
+                  >
+                    {ui(destination.hasForm ? "فتح الفحص" : "فتح المهمة")}
+                  </button>
                 </div>
 
               </div>
-            ))}
+              );
+            })}
 
           </div>
         )}

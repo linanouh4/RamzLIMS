@@ -1,5 +1,6 @@
 "use client";
 
+import { canOpenBranchRequests } from "@/lib/branchRequestPermissions";
 import { useUiText } from "@/lib/uiText";
 import { staffRoleLabels } from "@/lib/staffRoles";
 import { useEffect, useId, useRef, useState } from "react";
@@ -108,7 +109,7 @@ const groups = [
     ["/quotations", "▧", t("عروض الأسعار", "Quotations"), leadAdmin || permitted("branch_manager", "accountant", "technical_manager", "quality_manager")],
   ] },
   { title: t("الإدارة", "Administration"), links: [
-    ["/branch-requests", "▤", t("طلبات الفروع", "Branch requests"), permitted("admin", "branch_manager", "accountant", "lab_manager")],
+    ["/branch-requests", "▤", t("طلبات الفروع", "Branch requests"), canOpenBranchRequests(user)],
     ["/employees", "◎", t("المستخدمون والموظفون", "Users and employees"), permitted("admin")],
     ["/job-offers", "+", t("العروض الوظيفية", "Job offers"), permitted("admin")],
   ] },

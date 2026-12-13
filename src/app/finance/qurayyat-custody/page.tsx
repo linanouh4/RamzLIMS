@@ -224,6 +224,7 @@ function CustodyLedger() {
   }
 
   const currentEmployees = data?.employees ?? [];
+  const remainingCustody = currentEmployees.reduce((total, row) => total + Math.max(row.balance, 0), 0);
   const employeeNames = new Map(data?.employees.map(row => [row.id, row.name]));
   const entries = data?.entries.slice(0, pageSize) ?? [];
 
@@ -250,6 +251,22 @@ function CustodyLedger() {
       <p role="alert">{loadError}</p>
       <button type="button" className={financeSecondary} onClick={() => refresh(page)}>إعادة المحاولة</button>
     </div> : !data ? <p role="status">جارٍ تحميل سجل الفرع…</p> : <>
+      {currentEmployees.length > 0 && <section className={financePanel} aria-labelledby="remaining-custody">
+        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="remaining-custody" className="text-lg font-bold text-blue-900">العهدة المتبقية مع الموظفين</h2>
+          <p className="text-sm text-slate-700">الإجمالي <strong className="ms-1 text-lg tabular-nums text-blue-900">
+            {money.format(remainingCustody)}
+          </strong></p>
+        </div>
+        <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {currentEmployees.map(row => <div key={row.id} className="min-w-0 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <dt className="break-words font-semibold text-slate-800">{row.name}</dt>
+            <dd className="mt-1 font-bold tabular-nums text-blue-900">{money.format(Math.max(row.balance, 0))}</dd>
+            {row.balance < 0 && <dd className="mt-1 text-sm text-amber-900">له عند المختبر {money.format(-row.balance)}</dd>}
+          </div>)}
+        </dl>
+      </section>}
+
       <section className={financePanel} aria-labelledby="employee-custody-balances">
         <h2 id="employee-custody-balances" className="mb-3 font-semibold">أرصدة الموظفين</h2>
         {data.employees.length === 0 ? <p>لا يوجد موظفون مرتبطون بفرع القريات.</p> :
