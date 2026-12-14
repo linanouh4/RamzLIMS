@@ -138,7 +138,7 @@ export default function AddClientModal({
             contact_person: contactPerson.trim(),
             company_type: companyType.trim(),
           })
-          .eq("id", client.id);
+          .eq("id", client.id).select("id").single();
 
         error = result.error;
       } else {

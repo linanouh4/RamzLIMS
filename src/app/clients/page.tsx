@@ -1,6 +1,7 @@
 "use client";
 
 import { getPreferredBranch } from "@/lib/branchPreference";
+import { editableBranch } from "@/lib/branchManagerEdits";
 import BackButton from "@/components/BackButton";
 import ExcelDownload from "@/components/ExcelDownload";
 import { excelBranchName, excelRiyadhTime } from "@/lib/excelExport";
@@ -39,7 +40,7 @@ export default function ClientsPage() {
 
   const currentRole = currentUser?.role?.trim().toLowerCase();
   const canEdit = Boolean(currentRole) && currentRole !== "quality_manager" && currentRole !== "technical_manager";
-  const canDelete = Boolean(currentRole) && currentRole !== "quality_manager" && currentRole !== "technical_manager";
+  const canDelete = editableBranch(currentUser) === null && Boolean(currentRole) && currentRole !== "quality_manager" && currentRole !== "technical_manager";
 
   useEffect(() => {
     loadClients();
@@ -189,6 +190,8 @@ export default function ClientsPage() {
       );
       return;
     }
+
+    if (editableBranch(currentUser) !== null) return;
 
     if (currentUser.role?.trim().toLowerCase() === "technical_manager") {
       alert(tr("المدير الفني غير مخوّل بحذف العملاء.", "The technical manager cannot delete clients."));

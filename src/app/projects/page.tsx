@@ -1,6 +1,7 @@
 "use client";
 
 import { useLanguage } from "@/components/LanguageProvider";
+import { canEditOwnBranch, editableBranch } from "@/lib/branchManagerEdits";
 import BackButton from "@/components/BackButton";
 import ExcelDownload from "@/components/ExcelDownload";
 import { allExcelRows, excelBranchName, excelRiyadhTime, excelRowsForIds } from "@/lib/excelExport";
@@ -35,6 +36,57 @@ export default function ProjectsPage() {
   const [status, setStatus] = useState("Active");
   const [description, setDescription] = useState("");
   const [clientId, setClientId] = useState("");
+  const [editingProject, setEditingProject] = useState<{ id: number; branchId: number } | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  function clearProjectForm() {
+    setEditingProject(null);
+    setProjectName("");
+    setProjectNumber("");
+    setLocation("");
+    setStatus("Active");
+    setDescription("");
+    setClientId("");
+  }
+
+  function startProjectEdit(project: {
+    id: number; branch_id: number; project_name: string; project_number: string | null;
+    location: string | null; project_status: string; description: string | null; client_id: number | null;
+  }) {
+    if (savingEdit || !canEditOwnBranch(currentUser, project.branch_id)) return;
+    setEditingProject({ id: project.id, branchId: project.branch_id });
+    setProjectName(project.project_name);
+    setProjectNumber(project.project_number ?? "");
+    setLocation(project.location ?? "");
+    setStatus(project.project_status);
+    setDescription(project.description ?? "");
+    setClientId(project.client_id?.toString() ?? "");
+    document.getElementById("project-editor")?.scrollIntoView({ block: "start" });
+  }
+
+  async function saveProjectEdit() {
+    if (savingEdit || !editingProject || !canEditOwnBranch(currentUser, editingProject.branchId)) return;
+    if (!projectName.trim() || !clients.some(client => Number(client.id) === Number(clientId)
+      && Number(client.branch_id) === editingProject.branchId)) {
+      alert(ui("يرجى إدخال اسم المشروع واختيار عميل من الفرع نفسه."));
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const { error } = await supabase.from("projects").update({
+        project_name: projectName.trim(), project_number: projectNumber.trim(),
+        location: location.trim(), project_status: status, description: description.trim(), client_id: Number(clientId),
+      }).eq("id", editingProject.id).eq("branch_id", editingProject.branchId).select("id").single();
+      if (error) throw error;
+      clearProjectForm();
+      await loadProjects(currentUser ?? undefined);
+    } catch (error) {
+      alert(error && typeof error === "object" && "message" in error ? String(error.message) : ui("تعذّر حفظ التعديل."));
+    } finally {
+      setSavingEdit(false);
+    }
+  }
 
   useEffect(() => {
     initializePage();
@@ -472,6 +524,7 @@ export default function ProjectsPage() {
   async function deleteProject(
     id: number
   ) {
+    if (editableBranch(currentUser) !== null) return;
     if (currentUser?.role === "technical_manager") {
       alert(ui("المدير الفني غير مخوّل بحذف المشاريع."));
       return;
@@ -608,10 +661,10 @@ export default function ProjectsPage() {
 
         {/* ADD PROJECT */}
 
-        <div className="bg-white rounded-xl shadow p-6 mb-8">
+        <div id="project-editor" className="bg-white rounded-xl shadow p-6 mb-8">
 
           <h2 className="text-xl font-bold text-blue-900 mb-5">
-            {ui("إنشاء مشروع جديد")}
+            {editingProject ? ui("تعديل المشروع") : ui("إنشاء مشروع جديد")}
           </h2>
 
           <div className="grid grid-cols-2 gap-4">
@@ -726,11 +779,16 @@ export default function ProjectsPage() {
           {/* BUTTON */}
 
           <button
-            onClick={addProject}
+            disabled={savingEdit}
+            onClick={editingProject ? saveProjectEdit : addProject}
             className="mt-5 bg-blue-700 hover:bg-blue-800 text-white px-5 py-3 rounded-lg"
           >
-            {ui("+ Add Project")}
+            {editingProject ? ui("حفظ التعديل") : ui("+ Add Project")}
           </button>
+          {editingProject && <button type="button" disabled={savingEdit}
+            onClick={clearProjectForm} className="ms-3 rounded-lg border px-4 py-3">
+            {ui("إلغاء")}
+          </button>}
 
         </div>
 
@@ -884,7 +942,13 @@ export default function ProjectsPage() {
                               {ui("Open")}
                             </button>
 
-                            {currentUser &&
+                            {canEditOwnBranch(currentUser, project.branch_id) && <button type="button"
+                              disabled={savingEdit} onClick={() => startProjectEdit(project)}
+                              className="rounded bg-yellow-500 px-3 py-1 text-white">
+                              {ui("Edit")}
+                            </button>}
+
+                            {currentUser && editableBranch(currentUser) === null &&
                               currentUser.role !== "technical_manager" && (
                                 <button
                                   onClick={() =>

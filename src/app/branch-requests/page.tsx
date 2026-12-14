@@ -9,6 +9,7 @@ import ProtectedRoute from "@/components/ProtectedRoute";
 import { getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { useLinkedRevision } from "@/lib/useLinkedRevision";
+import { money } from "@/app/finance/finance-ui";
 
 const categories = {
   equipment: "شراء أجهزة",
@@ -34,6 +35,7 @@ type BranchRequest = {
   category: keyof typeof categories;
   title: string;
   description: string;
+  estimated_cost: number | string | null;
   urgent: boolean;
   status: Status;
   decision_note: string | null;
@@ -77,6 +79,7 @@ function Requests() {
   const [category, setCategory] = useState<keyof typeof categories>("equipment");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [estimatedCost, setEstimatedCost] = useState("");
   const [urgent, setUrgent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -94,7 +97,7 @@ function Requests() {
     setLoadError(false);
     try {
       let query = supabase.from("branch_requests").select(
-        "id,branch_id,requested_by,requester_name,category,title,description,urgent,status,decision_note,created_at,updated_at,accountant_approved_by,accountant_approved_name,accountant_approved_at,lab_approved_name,lab_approved_at"
+        "id,branch_id,requested_by,requester_name,category,title,description,estimated_cost,urgent,status,decision_note,created_at,updated_at,accountant_approved_by,accountant_approved_name,accountant_approved_at,lab_approved_name,lab_approved_at"
       ).order("id", { ascending: false }).limit(size + 1);
       if (revisionTarget) query = query.eq("id", revisionTarget);
       else if (!canReview && submissionBranch !== null) query = query.eq("branch_id", submissionBranch);
@@ -134,12 +137,14 @@ function Requests() {
     setBusy(true);
     setMessage("");
     try {
-      const { data, error } = await supabase.rpc("submit_branch_request", {
+      const { data, error } = await supabase.rpc("submit_priced_branch_request", {
         p_category: category, p_title: title, p_description: description, p_urgent: urgent,
+        p_estimated_cost: estimatedCost,
       });
       if (error) throw error;
       setTitle("");
       setDescription("");
+      setEstimatedCost("");
       setUrgent(false);
       const hiddenByFilter = canReview && filter && Number(filter) !== submissionBranch;
       setMessage(hiddenByFilter
@@ -205,10 +210,15 @@ function Requests() {
     setBusy(true);
     setMessage("");
     try {
-      const { error } = await supabase.rpc("manage_branch_request_as_admin", {
+      const fields = {
         p_id: row.id, p_updated_at: row.updated_at, p_category: row.category,
-        p_title: row.title, p_description: row.description, p_urgent: row.urgent, p_delete: remove,
-      });
+        p_title: row.title, p_description: row.description, p_urgent: row.urgent,
+      };
+      const { error } = remove
+        ? await supabase.rpc("manage_branch_request_as_admin", { ...fields, p_delete: true })
+        : await supabase.rpc("edit_priced_branch_request_as_admin", {
+            ...fields, p_estimated_cost: row.estimated_cost === "" ? null : row.estimated_cost,
+          });
       if (error) throw error;
       setEdit(null);
       setDecision(null);
@@ -240,6 +250,10 @@ function Requests() {
         </div>
         <label className="block">تفاصيل الطلب
           <textarea required maxLength={4000} rows={4} className={field} value={description} onChange={event => setDescription(event.target.value)} />
+        </label>
+        <label className="block max-w-sm">القيمة التقديرية (ر.س)
+          <input required type="number" min="0" max="9999999999.99" step="0.01"
+            className={field} value={estimatedCost} onChange={event => setEstimatedCost(event.target.value)} />
         </label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={urgent} onChange={event => setUrgent(event.target.checked)} /> طلب عاجل</label>
         <button className={button} type="submit">{busy ? "جارٍ الحفظ…" : "إرسال الطلب"}</button>
@@ -276,6 +290,7 @@ function Requests() {
         رقم {row.id} · {branches[row.branch_id] ?? `فرع ${row.branch_id}`} · {categories[row.category]} · {row.requester_name} · {dateFormat.format(new Date(row.created_at))}
       </p>
       <p className="whitespace-pre-wrap break-words">{row.description}</p>
+      <p><strong>القيمة التقديرية</strong> · {row.estimated_cost == null ? "غير مسجّلة" : money.format(Number(row.estimated_cost))}</p>
       {(row.status === "approved" || row.status === "completed") && !row.lab_approved_at
         ? <p className="text-sm text-slate-600">اعتماد سابق</p>
         : <dl className="grid gap-2 text-sm sm:grid-cols-2">
@@ -306,6 +321,10 @@ function Requests() {
           <label className="block">تفاصيل الطلب
             <textarea name="description" className={field} required maxLength={4000} defaultValue={row.description} />
           </label>
+          <label className="block">القيمة التقديرية (ر.س)
+            <input name="estimated_cost" required type="number" min="0" max="9999999999.99" step="0.01"
+              className={field} defaultValue={row.estimated_cost ?? ""} />
+          </label>
           <label className="flex items-center gap-2">
             <input name="urgent" type="checkbox" value="true" defaultChecked={row.urgent} /> طلب عاجل
           </label>
@@ -330,6 +349,11 @@ function Requests() {
             <label className="block">تفاصيل الطلب
               <textarea required maxLength={4000} className={field} value={edit.description}
                 onChange={event => setEdit({ ...edit, description: event.target.value })} />
+            </label>
+            <label className="block">القيمة التقديرية (ر.س)
+              <input type="number" min="0" max="9999999999.99" step="0.01"
+                className={field} value={edit.estimated_cost ?? ""}
+                onChange={event => setEdit({ ...edit, estimated_cost: event.target.value })} />
             </label>
             <label className="flex items-center gap-2"><input type="checkbox" checked={edit.urgent}
               onChange={event => setEdit({ ...edit, urgent: event.target.checked })} /> طلب عاجل</label>

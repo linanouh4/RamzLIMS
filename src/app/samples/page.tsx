@@ -2,6 +2,7 @@
 "use client";
 
 import { sampleLabels } from "@/lib/sampleLabels";
+import { editableBranch } from "@/lib/branchManagerEdits";
 import BackButton from "@/components/BackButton";
 import { useUiText } from "@/lib/uiText";
 import { useEffect, useState } from "react";
@@ -19,7 +20,7 @@ export default function SamplesPage() {
   const router = useRouter();
 
   const [currentRole, setCurrentRole] = useState<string | null>(null);
-  const canDelete = Boolean(currentRole) && currentRole !== "quality_manager" && currentRole !== "technical_manager";
+  const canDelete = editableBranch(getSavedUser()) === null && Boolean(currentRole) && currentRole !== "quality_manager" && currentRole !== "technical_manager";
   const canEdit = Boolean(currentRole) && currentRole !== "quality_manager" && currentRole !== "technical_manager";
 
   const [samples, setSamples] = useState<any[]>([]);
@@ -288,6 +289,7 @@ export default function SamplesPage() {
 
   async function deleteSample(id: number) {
     const currentUser = getSavedUser();
+    if (editableBranch(currentUser) !== null) return;
 
     if (!currentUser) {
       alert(

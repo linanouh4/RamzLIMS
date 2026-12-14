@@ -6,7 +6,9 @@ import { QuotationHeader } from "./QuotationPaper";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
+import { canEditOwnBranch, editableBranch } from "@/lib/branchManagerEdits";
 import { getSavedUser } from "@/lib/auth";
+import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference";
 import { supabase } from "@/lib/supabase";
 import { defaultQuotationMethod, quotationTestOptions, quotationTests, readQuotationMethod } from "./quotationTestCatalog";
 
@@ -93,8 +95,9 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
   const role = user?.role?.trim().toLowerCase();
   const approved = quote?.status === "Approved";
   const admin = role === "admin" && Number(user?.id) === 1;
-  const canCreate = approved ? admin : role === "branch_manager" || role === "accountant" || role === "technical_manager" ||
-    (role === "admin" && Number(user?.id) === 1);
+  const canWriteDraft = admin || role === "branch_manager" || role === "accountant" || role === "technical_manager";
+  const canCreate = approved ? admin || canEditOwnBranch(user, quote?.branch_id)
+    : canWriteDraft && (!quote || editableBranch(user) === null || canEditOwnBranch(user, quote.branch_id));
 
   const [lines, setLines] = useState<Line[]>(() => quote
     ? quote.quotation_items.map((item, index) => ({
@@ -107,11 +110,26 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
         saac_scope_status: item.saac_scope_status ?? "",
       }))
     : [newLine(1)]);
-  const needsNumberingClient = !quote && canCreate && user?.branch_id == null;
+  const canSelectBranch = !quote && admin;
+  const needsNumberingClient = !quote && canCreate && !canSelectBranch && user?.branch_id == null;
+  const [branchId, setBranchId] = useState(() => getPreferredBranch(user));
+  const [branches, setBranches] = useState<{ id: number; name: string }[]>([]);
+  const [branchLoadFailed, setBranchLoadFailed] = useState(false);
   const [numberingClients, setNumberingClients] = useState<
     { id: number; client_name: string; branch_id: number }[]
   >([]);
   const [numberingClientsError, setNumberingClientsError] = useState(false);
+
+  useEffect(() => {
+    if (!canSelectBranch) return;
+    let active = true;
+    void supabase.from("branches").select("id,name").order("name").then(({ data, error }) => {
+      if (!active) return;
+      if (error) setBranchLoadFailed(true);
+      else setBranches(data ?? []);
+    });
+    return () => { active = false; };
+  }, [canSelectBranch]);
 
   useEffect(() => {
     if (!needsNumberingClient) return;
@@ -149,6 +167,11 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
       [field.name, String(form.get(field.name) ?? "").trim()]
     ));
     header.quote_no = quote?.quote_no || "AUTO";
+    const selectedBranch = canSelectBranch ? branches.find(branch => String(branch.id) === branchId) : undefined;
+    if (canSelectBranch && !selectedBranch) {
+      setError(ui("يجب اختيار الفرع."));
+      return;
+    }
     const selectedClientId = needsNumberingClient
       ? String(form.get("numbering_client") ?? "")
       : "";
@@ -170,15 +193,22 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
     setSaving(true);
     setError("");
     try {
-      const saveFunction = approved ? "admin_edit_approved_quotation"
-        : quote ? "update_quotation_draft" : "create_quotation_draft";
+      const saveFunction = quote && canEditOwnBranch(user, quote.branch_id) ? "branch_manager_edit_quotation"
+        : approved ? "admin_edit_approved_quotation"
+          : quote ? "update_quotation_draft" : "create_quotation_draft";
       const { data, error: saveError } = await supabase.rpc(saveFunction, {
-        p_header: { ...header, client_id: quote?.client_id ?? numberingClient?.id ?? null, project_id: quote?.project_id ?? null },
+        p_header: {
+          ...header,
+          client_id: quote?.client_id ?? numberingClient?.id ?? null,
+          project_id: quote?.project_id ?? null,
+          ...(selectedBranch ? { branch_id: selectedBranch.id } : {}),
+        },
         p_items: items,
         ...(quote ? { p_quotation_id: quote.id, p_expected_version: quote.draft_version } : {}),
       });
       if (saveError) throw new Error(saveError.message);
       if (data == null) throw new Error(ui("تعذر تأكيد رقم المسودة. يرجى التحقق من قائمة عروض الأسعار."));
+      if (selectedBranch) savePreferredBranch(String(selectedBranch.id), user);
       router.replace("/quotations");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : ui("تعذر حفظ المسودة."));
@@ -213,6 +243,17 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
             <section className="rounded-xl bg-white p-5 shadow">
               <h2 className="mb-4 text-lg font-bold">{ui("بيانات العرض والعميل")}</h2>
               <div className="grid gap-4 md:grid-cols-2">
+                {canSelectBranch && (
+                  <label>
+                    {ui("فرع عرض السعر")} *
+                    <select required className={inputClass} value={branches.some(branch => String(branch.id) === branchId) ? branchId : ""}
+                      onChange={event => setBranchId(event.target.value)}>
+                      <option value="">{ui("يجب اختيار الفرع.")}</option>
+                      {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                    </select>
+                    {branchLoadFailed && <span role="alert">{ui("تعذّر تحميل الفروع.")}</span>}
+                  </label>
+                )}
                 {needsNumberingClient && (
                   <label>
                     {ui("عميل الفرع لتحديد تسلسل العرض")} *

@@ -1,5 +1,6 @@
 "use client";
 
+import { canEditOwnBranch } from "@/lib/branchManagerEdits";
 import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference";
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
@@ -147,6 +148,7 @@ function Advances() {
   }
 
   async function manage(row: Advance, remove: boolean) {
+    if (role !== "admin" && (remove || !canEditOwnBranch(actor, row.branch_id))) return;
     if (busy || (remove && !window.confirm(`حذف طلب العهدة رقم ${row.id} نهائيًا؟`))) return;
     setBusy(true);
     setError("");
@@ -295,7 +297,7 @@ function Advances() {
               className="mt-1 block w-full rounded border p-2" defaultValue={row.purpose} />
           </label>
         </>} />
-      {admin && (edit?.id === row.id ? (
+      {(admin || canEditOwnBranch(actor, row.branch_id)) && (edit?.id === row.id ? (
         <form className="space-y-3 rounded border p-3" onSubmit={event => {
           event.preventDefault();
           void manage(edit, false);
@@ -321,7 +323,7 @@ function Advances() {
       ) : (
         <div className="flex gap-3">
           <button type="button" disabled={busy} onClick={() => setEdit(row)} className="rounded border px-3 py-2">تعديل العهدة</button>
-          <button type="button" disabled={busy} onClick={() => void manage(row, true)} className="rounded border px-3 py-2 text-red-700">حذف العهدة</button>
+          {admin && <button type="button" disabled={busy} onClick={() => void manage(row, true)} className="rounded border px-3 py-2 text-red-700">حذف العهدة</button>}
         </div>
       ))}
     </article>)}

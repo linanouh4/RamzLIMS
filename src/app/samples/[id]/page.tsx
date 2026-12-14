@@ -1,5 +1,7 @@
 "use client";
 
+import { editableBranch } from "@/lib/branchManagerEdits";
+import { getSavedUser } from "@/lib/auth";
 import { useUiText } from "@/lib/uiText";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -12,6 +14,7 @@ import AddResultModal from "@/components/AddResultModal";
 
 export default function SampleDetailsPage() {
   const ui = useUiText();
+  const branchEditOnly = editableBranch(getSavedUser()) !== null;
 
   const params = useParams();
   const router = useRouter();
@@ -169,6 +172,7 @@ export default function SampleDetailsPage() {
   }
 
   async function deleteTest(testId:number) {
+    if (branchEditOnly) return;
 
     const confirmDelete = confirm(
       ui("Delete this test?")
@@ -194,6 +198,7 @@ export default function SampleDetailsPage() {
   }
 
   async function deleteResult(resultId:number) {
+    if (branchEditOnly) return;
 
     const confirmDelete = confirm(
       ui("Delete this result?")
@@ -480,14 +485,14 @@ export default function SampleDetailsPage() {
 
                 </div>
 
-                <button
+                {!branchEditOnly && <button
                   onClick={() =>
                     deleteTest(item.id)
                   }
                   className="bg-red-600 text-white px-4 py-2 rounded"
                 >
                   {ui("Delete Test")}
-                </button>
+                </button>}
 
               </div>
 
@@ -553,7 +558,7 @@ export default function SampleDetailsPage() {
 
                         </button>
 
-                        <button
+                        {!branchEditOnly && <button
 
                           onClick={() =>
                             deleteResult(result.id)
@@ -565,7 +570,7 @@ export default function SampleDetailsPage() {
 
                           {ui("Delete")}
 
-                        </button>
+                        </button>}
 
                       </div>
 

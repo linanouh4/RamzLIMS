@@ -1,5 +1,6 @@
 "use client";
 
+import { canEditOwnBranch } from "@/lib/branchManagerEdits";
 import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
@@ -209,7 +210,7 @@ function Transactions() {
       if (kind === "expenses") {
         const query = supabase.from("branch_expenses")
           .select("id,branch_id,expense_date,supplier_name,description,amount,record_revision,advance_id");
-        if (branch) query.eq("branch_id", Number(branch));
+        if (assignedBranch || branch) query.eq("branch_id", assignedBranch ?? Number(branch));
         const { data, error } = await query.order("id", { ascending: false }).range(offset, offset + pageSize);
         if (error) throw error;
         setExpenses(data.slice(0, pageSize));
@@ -219,7 +220,7 @@ function Transactions() {
 
       const query = supabase.from("customer_invoices")
         .select("id,branch_id,invoice_number,invoice_date,customer_name,amount,record_revision");
-      if (branch) query.eq("branch_id", Number(branch));
+      if (assignedBranch || branch) query.eq("branch_id", assignedBranch ?? Number(branch));
       const { data, error } = await query.order("id", { ascending: false }).range(offset, offset + pageSize);
       if (error) throw error;
       const pageRows = data.slice(0, pageSize);
@@ -265,9 +266,13 @@ function Transactions() {
 
   useEffect(() => { void load().catch(() => undefined); }, [kind, page, branch]);
 
+  function canEditRecord(record: AdminRecord) {
+    return admin || (record.kind !== "payment" && canEditOwnBranch(user, record.branchId));
+  }
+
   async function manage(record: AdminRecord, remove: boolean, event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    if (!admin || busy) return;
+    if (busy || (remove ? !admin : !canEditRecord(record))) return;
     if (remove && !window.confirm(`هل تريد حذف ${adminRecordLabels[record.kind]} نهائيًا؟`)) return;
     const values = event ? new FormData(event.currentTarget) : null;
     setBusy(true);
@@ -298,7 +303,7 @@ function Transactions() {
   }
 
   function adminActions(record: AdminRecord) {
-    if (!admin) return null;
+    if (!canEditRecord(record)) return null;
     const label = adminRecordLabels[record.kind];
     if (editing?.kind !== record.kind || editing.id !== record.id) return (
       <details className="rounded-lg border border-slate-200 p-3">
@@ -306,8 +311,8 @@ function Transactions() {
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" disabled={busy} className={financeSecondary}
             onClick={() => setEditing(record)}>تعديل {label}</button>
-          <button type="button" disabled={busy} className="min-h-11 rounded-lg border border-red-200 px-4 py-2 font-semibold text-red-700"
-            onClick={() => void manage(record, true)}>حذف {label}</button>
+          {admin && <button type="button" disabled={busy} className="min-h-11 rounded-lg border border-red-200 px-4 py-2 font-semibold text-red-700"
+            onClick={() => void manage(record, true)}>حذف {label}</button>}
         </div>
       </details>
     );
@@ -401,7 +406,7 @@ function Transactions() {
   const allowedBranches = assignedBranch
     ? [{ id: assignedBranch, name: branchName(assignedBranch) }]
     : branches;
-  const defaultBranch = branch || (allowedBranches.length === 1 ? String(allowedBranches[0].id) : "");
+  const defaultBranch = assignedBranch ? String(assignedBranch) : branch || (allowedBranches.length === 1 ? String(allowedBranches[0].id) : "");
   const records = kind === "expenses" ? expenses : invoices;
 
   async function transactionSheets() {
@@ -411,7 +416,7 @@ function Transactions() {
     let invoiceQuery = supabase.from("customer_invoices")
       .select("id,branch_id,invoice_number,invoice_date,customer_name,amount,contract_id,external_request_id")
       .order("id", { ascending: false });
-    const branchScope = branch ? Number(branch) : assignedBranch;
+    const branchScope = assignedBranch ?? (branch ? Number(branch) : null);
     if (branchScope != null) {
       expenseQuery = expenseQuery.eq("branch_id", branchScope);
       invoiceQuery = invoiceQuery.eq("branch_id", branchScope);
@@ -650,7 +655,7 @@ function Transactions() {
                   </div>
                 </details>
                 {adminActions({ kind: "invoice", id: row.id, revision: row.record_revision, date: row.invoice_date,
-                  amount: row.amount, label: row.invoice_number, details: row.customer_name })}
+                  amount: row.amount, label: row.invoice_number, details: row.customer_name, branchId: row.branch_id })}
                 <Attachments kind="invoices" id={row.id} onError={setMessage} />
               </article>
             );

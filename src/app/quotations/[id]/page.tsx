@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
+import { canEditOwnBranch, editableBranch } from "@/lib/branchManagerEdits";
 import { getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import DraftForm, { type SavedQuote } from "../QuotationForm";
@@ -293,7 +294,9 @@ function Details() {
 
   const draft = quote.status === "Draft";
   const adminCanEdit = Number(actor?.id) === 1 && actorRole === "admin";
-  const canEdit = draft || (adminCanEdit && quote.status === "Approved");
+  const ownBranch = canEditOwnBranch(actor, quote.branch_id);
+  const canEdit = (draft && (editableBranch(actor) === null || ownBranch))
+    || ((adminCanEdit || ownBranch) && quote.status === "Approved");
   if (action === "edit" && canEdit) return <DraftForm key={id} quote={quote} />;
   const total = quote.quotation_items.reduce(
     (sum, item) => sum + Math.round(Number(item.line_total) * 100), 0

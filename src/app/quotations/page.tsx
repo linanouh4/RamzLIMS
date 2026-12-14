@@ -1,5 +1,6 @@
 "use client";
 
+import { canEditOwnBranch, editableBranch } from "@/lib/branchManagerEdits";
 import { getPreferredBranch } from "@/lib/branchPreference";
 import BackButton from "@/components/BackButton";
 import ExcelDownload from "@/components/ExcelDownload";
@@ -16,6 +17,7 @@ import { getQualityBranchView } from "@/lib/qualityBranchView";
 type Quote = {
   id: number;
   draft_version: number;
+  branch_id: number | null;
   quote_no: string;
   quote_date: string;
   customer_name: string;
@@ -30,6 +32,8 @@ function quotationsQuery(user: ReturnType<typeof getSavedUser>) {
 
   const qualityBranch = getQualityBranchView(user);
   if (qualityBranch !== null) return query.eq("branch_id", qualityBranch);
+  const ownBranch = editableBranch(user);
+  if (ownBranch !== null) return query.eq("branch_id", ownBranch);
   if (user?.role?.trim().toLowerCase() === "admin") {
     const savedBranch = getPreferredBranch(user);
     const branchId = savedBranch && /^[1-9]\d*$/.test(savedBranch) ? Number(savedBranch) : 0;
@@ -206,7 +210,8 @@ function QuotationList() {
                       <div className="flex flex-wrap gap-3 text-blue-800">
                         <Link href={"/quotations/" + quote.id}>{ui("عرض")}</Link>
                         <Link href={"/quotations/" + quote.id + "?action=print"}>{ui("طباعة")}</Link>
-                        {(canDelete || (quote.status === "Draft" && actor?.role !== "quality_manager")) && (
+                        {(canDelete || (quote.status === "Approved" && canEditOwnBranch(actor, quote.branch_id))
+                          || (quote.status === "Draft" && actor?.role !== "quality_manager")) && (
                           <Link href={"/quotations/" + quote.id + "?action=edit"}>{ui("تعديل")}</Link>
                         )}
                         {canDelete && (

@@ -450,6 +450,8 @@ const english: Record<string, string> = {
   "اسم العقد مطلوب.": "Contract name is required.",
   "يجب اختيار العميل.": "Select a client.",
   "يجب اختيار الفرع.": "Select a branch.",
+  "فرع عرض السعر": "Quotation branch",
+  "تعذّر تحميل الفروع.": "Unable to load branches.",
   "لا يمكنك إنشاء أو تعديل عقد خارج فرعك.": "You cannot create or edit a contract outside your branch.",
   "تاريخ نهاية العقد لا يمكن أن يكون قبل تاريخ البداية.": "The end date must be on or after the start date.",
   "حدث خطأ أثناء حفظ العقد.": "Could not save the contract.",
