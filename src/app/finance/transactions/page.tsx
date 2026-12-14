@@ -23,9 +23,49 @@ type AdminRecord = {
   amount: number;
   label?: string | null;
   details?: string;
+  branchId?: number;
+  advanceId?: number | null;
 };
+type ApprovedAdvance = { id: number; amount: number; purpose: string };
 const adminRecordLabels = { expense: "المصروف", invoice: "الفاتورة", payment: "الدفعة" };
 const pageSize = 50;
+
+function ExpenseAdvanceField({ branchId, advanceId }: { branchId: number; advanceId: number | null }) {
+  const [advances, setAdvances] = useState<ApprovedAdvance[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void allExcelRows<ApprovedAdvance>((from, to) => supabase.from("branch_advances")
+      .select("id,amount,purpose")
+      .eq("branch_id", branchId)
+      .not("lab_manager_at", "is", null)
+      .order("id", { ascending: false })
+      .range(from, to))
+      .then(rows => { if (active) setAdvances(rows); })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [branchId]);
+
+  if (advances === null) {
+    return <p role="status" className="text-sm text-slate-600">
+      {failed ? "تعذّر تحميل العهد. أعد فتح تعديل المصروف لتغيير الربط." : "جارٍ تحميل العهد المعتمدة…"}
+    </p>;
+  }
+
+  return <label className="min-w-0">العهدة المعتمدة
+    <select className={field} name="advance" defaultValue={advanceId ?? ""}>
+      <option value="">بدون ربط بعهدة</option>
+      {advanceId !== null && !advances.some(advance => advance.id === advanceId) &&
+        <option value={advanceId}>العهدة الحالية رقم {advanceId}</option>}
+      {advances.map(advance => (
+        <option key={advance.id} value={advance.id}>
+          #{advance.id} · {money.format(advance.amount)} · {advance.purpose}
+        </option>
+      ))}
+    </select>
+  </label>;
+}
 
 function Attachments({ kind, id, onError }: {
   kind: RecordKind;
@@ -152,7 +192,7 @@ function Transactions() {
   const [editing, setEditing] = useState<AdminRecord | null>(null);
   const [kind, setKind] = useState<RecordKind>("expenses");
   const [advanceBalanceRevision, setAdvanceBalanceRevision] = useState(0);
-  const [expenses, setExpenses] = useState<{ id: number; branch_id: number; expense_date: string; supplier_name: string | null; description: string; amount: number; record_revision: number }[]>([]);
+  const [expenses, setExpenses] = useState<{ id: number; branch_id: number; expense_date: string; supplier_name: string | null; description: string; amount: number; record_revision: number; advance_id: number | null }[]>([]);
   const [invoices, setInvoices] = useState<{ id: number; branch_id: number; invoice_number: string; invoice_date: string; customer_name: string; amount: number; record_revision: number }[]>([]);
   const [payments, setPayments] = useState<{ id: number; invoice_id: number; payment_date: string; amount: number; record_revision: number }[]>([]);
   const [balances, setBalances] = useState<
@@ -168,7 +208,7 @@ function Transactions() {
       const offset = page * pageSize;
       if (kind === "expenses") {
         const query = supabase.from("branch_expenses")
-          .select("id,branch_id,expense_date,supplier_name,description,amount,record_revision");
+          .select("id,branch_id,expense_date,supplier_name,description,amount,record_revision,advance_id");
         if (branch) query.eq("branch_id", Number(branch));
         const { data, error } = await query.order("id", { ascending: false }).range(offset, offset + pageSize);
         if (error) throw error;
@@ -233,11 +273,17 @@ function Transactions() {
     setBusy(true);
     setMessage("");
     try {
-      const { error } = await supabase.rpc("admin_manage_finance_record", {
-        p_kind: record.kind, p_id: record.id, p_revision: record.revision, p_delete: remove,
+      const fields = {
+        p_id: record.id, p_revision: record.revision,
         p_date: values?.get("date") ?? null, p_amount: values?.get("amount") ?? null,
         p_label: values?.get("label") ?? null, p_details: values?.get("details") ?? null,
-      });
+      };
+      const advance = values?.get("advance");
+      const { error } = record.kind === "expense" && !remove && typeof advance === "string"
+        ? await supabase.rpc("admin_edit_expense_advance", { ...fields, p_advance_id: advance || null })
+        : await supabase.rpc("admin_manage_finance_record", {
+          ...fields, p_kind: record.kind, p_delete: remove,
+        });
       if (error) throw error;
       setEditing(null);
       setMessage(remove ? "تم حذف السجل." : "تم تعديل السجل.");
@@ -275,6 +321,8 @@ function Transactions() {
           {record.kind === "expense" && <>
             <label>المورّد<input className={field} name="label" defaultValue={editing.label ?? ""} /></label>
             <label>وصف المصروف<textarea className={field} name="details" required defaultValue={editing.details} /></label>
+            {record.branchId != null &&
+              <ExpenseAdvanceField branchId={record.branchId} advanceId={editing.advanceId ?? null} />}
           </>}
           {record.kind === "invoice" && <>
             <label>رقم الفاتورة<input className={field} name="label" required defaultValue={editing.label ?? ""} /></label>
@@ -553,11 +601,13 @@ function Transactions() {
                 <div className="min-w-0">
                   <h3 className="break-words font-semibold">{row.description}</h3>
                   <p className="text-sm text-slate-600">{branchName(row.branch_id)} · {row.expense_date}{row.supplier_name ? ` · ${row.supplier_name}` : ""}</p>
+                  <p className="text-sm text-slate-600">{row.advance_id == null ? "غير مرتبط بعهدة" : `العهدة رقم ${row.advance_id}`}</p>
                 </div>
                 <strong className="text-lg tabular-nums text-blue-900">{money.format(row.amount)}</strong>
               </header>
               {adminActions({ kind: "expense", id: row.id, revision: row.record_revision, date: row.expense_date,
-                amount: row.amount, label: row.supplier_name, details: row.description })}
+                amount: row.amount, label: row.supplier_name, details: row.description,
+                branchId: row.branch_id, advanceId: row.advance_id })}
               <Attachments kind="expenses" id={row.id} onError={setMessage} />
             </article>
           )) : invoices.map(row => {
