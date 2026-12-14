@@ -1,6 +1,18 @@
 import { saudiRiyalsInWords } from "./saudiRiyalsInWords";
 import type { SavedQuote } from "./QuotationForm";
 
+const khobarBranchId = 3;
+const defaultBank = {
+  name: "مصرف الراجحي",
+  account: "554608010658441",
+  iban: "SA32 8000 0554 6080 1065 8441",
+};
+const khobarBank = {
+  name: "بنك البلاد",
+  account: "742140609090003",
+  iban: "SA44 1500 0742 1406 0909 0003",
+};
+
 const price = new Intl.NumberFormat("ar-SA", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
@@ -51,6 +63,7 @@ function printImageUrl(value: string | null | undefined) {
 
 export default function QuotationPaper({ quote, total }: { quote: SavedQuote; total: number }) {
   const totalInWords = saudiRiyalsInWords(total);
+  const bank = Number(quote.branch_id) === khobarBranchId ? khobarBank : defaultBank;
   const approved = quote.status === "Approved" && quote.approved_by != null;
   const signedBySaleh = approved && Number(quote.approved_by) === 4;
   const rows = quote.quotation_items;
@@ -59,9 +72,36 @@ export default function QuotationPaper({ quote, total }: { quote: SavedQuote; to
   return (
     <article dir="rtl" className="qf-paper bg-white text-black">
       <style>{`
-        .qf-paper { font-family: Tahoma, Arial, sans-serif; line-height: 1.55; }
+        .qf-paper {
+          --qf-navy: #14324e;
+          --qf-blue: #225881;
+          --qf-ice: #edf5fb;
+          --qf-rule: #adbfce;
+          font-family: Tahoma, Arial, sans-serif;
+          line-height: 1.55;
+        }
         .qf-paper p { margin: .35em 0; }
-        .qf-paper h2 { font-weight: bold; margin-top: .8em; }
+        .qf-paper h2 { color: var(--qf-navy); font-weight: bold; margin-top: .8em; }
+        .qf-paper .qf-head td { border-color: var(--qf-rule); }
+        .qf-paper .qf-head td:nth-child(3) { color: var(--qf-navy); background: var(--qf-ice); }
+        .qf-quote-meta {
+          padding: 1mm 2mm;
+          border-block: 1px solid var(--qf-rule);
+          color: var(--qf-navy);
+          background: var(--qf-ice);
+        }
+        .qf-recipient-band strong, .qf-approval-left strong { color: var(--qf-navy); }
+        .qf-closing { margin-top: 2.5mm; }
+        .qf-payment-details {
+          padding: .8mm 2mm;
+          margin-bottom: 1mm;
+          width: max-content;
+          max-width: 100%;
+          border-inline-start: 2px solid var(--qf-blue);
+          background: var(--qf-ice);
+        }
+        .qf-payment-accounts { display: flex; flex-wrap: wrap; gap: 0 3mm; }
+        .qf-payment-details bdi { max-width: 100%; overflow-wrap: anywhere; }
         .qf-approval-left {
           width: max-content;
           max-width: 100%;
@@ -75,7 +115,7 @@ export default function QuotationPaper({ quote, total }: { quote: SavedQuote; to
           direction: ltr;
           align-items: center;
           gap: 4mm;
-          margin-bottom: 1.5mm;
+          margin-top: 1.5mm;
         }
         .qf-approval-left-stamps img {
           display: block;
@@ -84,10 +124,48 @@ export default function QuotationPaper({ quote, total }: { quote: SavedQuote; to
           max-width: min(42mm, 45%);
           object-fit: contain;
         }
+        .qf-approval-left:has(.qf-approval-pair) {
+          position: relative;
+          isolation: isolate;
+          min-width: min(76.4mm, 100%);
+          min-height: 34mm;
+        }
+        .qf-approval-left-stamps.qf-approval-pair {
+          position: absolute;
+          top: 3mm;
+          left: 14mm;
+          display: grid;
+          grid-template-columns: 6fr 30fr 12fr;
+          width: min(62.4mm, calc(100% - 14mm));
+          margin: 0;
+          opacity: .66;
+          mix-blend-mode: multiply;
+          pointer-events: none;
+        }
+        .qf-approval-pair img {
+          width: 100%;
+          height: 31mm;
+          max-width: none;
+          grid-row: 1;
+          mix-blend-mode: multiply;
+        }
+        .qf-approval-pair [data-quote-stamp] { grid-column: 1 / 3; z-index: 1; }
+        .qf-approval-pair [data-quote-signature] { grid-column: 2 / 4; }
+        .qf-approval-print-image { display: none; }
         .qf-paper .qf-approval-left p { margin: .35mm 0 0; }
         .qf-lines { width: 100%; border-collapse: collapse; margin: .85em 0; font-size: .88em; }
-        .qf-lines th, .qf-lines td { border: 1px solid #222; padding: 4px; text-align: center; overflow-wrap: anywhere; }
-        .qf-lines th { background: #eee; }
+        .qf-lines th, .qf-lines td {
+          border: 1px solid var(--qf-rule);
+          padding: 4px;
+          text-align: center;
+          overflow-wrap: anywhere;
+        }
+        .qf-lines thead th { background: var(--qf-navy); color: white; }
+        .qf-lines thead th:is(:nth-child(1), :nth-child(3), :nth-child(4)),
+        .qf-lines tbody tr:not(.qf-total) td:first-child { white-space: nowrap; }
+        .qf-lines tbody tr:nth-child(even) { background: #f7fafc; }
+        .qf-lines tbody .qf-total { color: var(--qf-navy); background: var(--qf-ice); }
+        .qf-lines .qf-total-amount { font-weight: bold; }
         .qf-stamped-document { width: 100%; border-collapse: collapse; }
         .qf-stamped-document > thead > tr > td,
         .qf-stamped-document > tbody > tr > td {
@@ -95,28 +173,29 @@ export default function QuotationPaper({ quote, total }: { quote: SavedQuote; to
         }
         .qf-recipient-band { padding: 1mm 0; overflow-wrap: anywhere; }
         @media print {
-          @page { size: A4 portrait; margin: 10mm 12mm 20mm; }
-          .qf-paper { font-size: 9.5pt; line-height: 1.3; }
-          .qf-paper p { margin: .2em 0; }
-          .qf-paper .qf-quote-meta { margin: 1.5mm 0; font-size: 9pt; }
+          @page { size: A4 portrait; margin: 10mm 12mm; }
+          .qf-paper { font-size: 10pt; line-height: 1.22; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+          .qf-paper p { margin: .15em 0; }
+          .qf-paper .qf-quote-meta { margin: 1.5mm 0; font-size: 10pt; }
           .qf-paper h2 { margin-top: .55em; break-after: avoid; }
-          .qf-paper .qf-head { font-size: 10px !important; }
           .qf-paper .qf-head td { padding: 2px 4px; }
           .qf-paper .qf-head img { width: 74px !important; }
           .qf-paper .qf-lines { margin: .55em 0; }
-          .qf-paper .qf-lines th, .qf-paper .qf-lines td { padding: 3px; }
+          .qf-paper .qf-lines th, .qf-paper .qf-lines td { padding: 2px 3px; }
           .qf-paper .qf-lines > thead { display: table-row-group; }
           .qf-paper .qf-lines tr, .qf-paper .qf-closing { break-inside: avoid; }
           .qf-stamped-document > thead { display: table-header-group; break-inside: avoid; }
-          .qf-paper .qf-approval-left {
-            display: flex;
-            flex-direction: row-reverse;
-            align-items: center;
-            gap: 4mm;
-            margin-top: 3mm;
-          }
-          .qf-paper .qf-approval-left-stamps { margin-bottom: 0; }
+          .qf-paper .qf-approval-left { margin-top: 3mm; }
           .qf-paper .qf-approval-left-stamps img { height: 20mm; }
+          .qf-paper .qf-approval-left:has(.qf-approval-pair) { min-height: 29mm; }
+          .qf-paper .qf-approval-pair img { height: 26mm; }
+          .qf-approval-pair:has(.qf-approval-print-image) > img { display: none; }
+          .qf-approval-pair .qf-approval-print-image {
+            display: block;
+            grid-area: 1 / 1 / 2 / -1;
+            width: 100%;
+            height: 26mm;
+          }
         }
       `}</style>
 
@@ -162,8 +241,8 @@ export default function QuotationPaper({ quote, total }: { quote: SavedQuote; to
               <td>{item.saac_scope_status || "لم تُحدّد"}</td>
             </tr>
           ))}
-          <tr><th colSpan={5}>الإجمالي (ريال سعودي)</th><td colSpan={3}>{price.format(total)}</td></tr>
-          {totalInWords && <tr><th colSpan={2}>الإجمالي كتابةً</th><td colSpan={6} dir="rtl">{totalInWords}</td></tr>}
+          <tr className="qf-total qf-total-amount"><th colSpan={5}>الإجمالي (ريال سعودي)</th><td colSpan={3}>{price.format(total)}</td></tr>
+          {totalInWords && <tr className="qf-total"><th colSpan={2}>الإجمالي كتابةً</th><td colSpan={6} dir="rtl">{totalInWords}</td></tr>}
         </tbody>
       </table>
 
@@ -175,26 +254,31 @@ export default function QuotationPaper({ quote, total }: { quote: SavedQuote; to
       <p>في حالة موافقتكم على هذا العرض يرجى التكرم بتزويدنا بأمر شراء من شركتكم الموقرة.</p>
       <p>تحتفظ شركة رمز الإمارات بحقها في الاحتفاظ بالتقارير أو إيقاف تقديم الخدمات إذا تأخر العميل في سداد الفواتير المستحقة خلال فترة السداد المتفق عليها في البند التالي.</p>
       <p>يجب تسديد 100% من الفاتورة في غضون 10 أيام كحد أقصى من تاريخ إصدار الفاتورة، ومبلغ تأمين عند البدء في تنفيذ الأعمال بنسبة 50% من قيمة الفاتورة.</p>
-      <p>حساب المختبر البنكي (مصرف الراجحي) للتحويل المالي عليه:</p>
-      <p dir="ltr" className="text-center">NO: 554608010658441　 IBAN: SA32 8000 0554 6080 1065 8441</p>
       <div className="qf-closing">
+        <div className="qf-payment-details">
+          <p>حساب المختبر البنكي ({bank.name}) للتحويل المالي عليه:</p>
+          <p className="qf-payment-accounts" dir="ltr">
+            <bdi>NO: {bank.account}</bdi>
+            <bdi>IBAN: {bank.iban}</bdi>
+          </p>
+        </div>
         <p>نأمل أن نوفّق بخدمتكم في جميع الأعمال المخبرية لمشاريعكم الجارية، وفي حالة وجود أي استفسار يرجى الاتصال بنا على الأرقام الموضحة أدناه.</p>
         <p>وتفضلوا بقبول فائق الاحترام ،،،،،</p>
         <div className="qf-approval-left">
-              {approved && (
-                <div className="qf-approval-left-stamps">
-                  {seal && <img src={seal} alt="ختم الشركة" />}
-                  {signature && <img src={signature} alt="توقيع المعتمد" />}
-                </div>
-              )}
-              <div>
-                <strong>شركة رمز الإمارات لفحص التربة والخرسانة</strong>
-                <p>{signedBySaleh ? "المدير الفني م. صالح" : "مدير المختبر م. لينا نوح"}</p>
-                {approved && quote.approved_at && (
-                  <p>تم الاعتماد بتاريخ {new Date(quote.approved_at).toLocaleDateString("ar-SA", { timeZone: "Asia/Riyadh" })}</p>
-                )}
-              </div>
+          <div>
+            <strong>شركة رمز الإمارات لفحص التربة والخرسانة</strong>
+            <p>{signedBySaleh ? "المدير الفني م. صالح" : "مدير المختبر م. لينا نوح"}</p>
+            {approved && quote.approved_at && (
+              <p>تم الاعتماد بتاريخ {new Date(quote.approved_at).toLocaleDateString("ar-SA", { timeZone: "Asia/Riyadh" })}</p>
+            )}
+          </div>
+          {(seal || signature) && (
+            <div className={seal && signature ? "qf-approval-left-stamps qf-approval-pair" : "qf-approval-left-stamps"}>
+              {seal && <img data-quote-stamp src={seal} alt="ختم الشركة" />}
+              {signature && <img data-quote-signature src={signature} alt="توقيع المعتمد" />}
             </div>
+          )}
+        </div>
       </div>
         </td></tr></tbody>
 </table>
@@ -204,7 +288,7 @@ export default function QuotationPaper({ quote, total }: { quote: SavedQuote; to
           .qf-paper .qf-contact {
             margin-top: 6mm;
             padding-top: 2mm;
-            border-top: 1px solid #222;
+            border-top: 1px solid var(--qf-blue);
             color: #111;
             font-size: 9pt;
             line-height: 1.65;
@@ -247,7 +331,7 @@ export default function QuotationPaper({ quote, total }: { quote: SavedQuote; to
             break-inside: avoid;
           }
           .qf-paper .qf-page-end footer.qf-contact {
-            margin: 5mm 0 0;
+            margin: 2mm 0 0;
             padding: 1mm 0 0;
             font-size: 8pt;
             line-height: 1.25;

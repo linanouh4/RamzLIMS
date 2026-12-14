@@ -15,12 +15,49 @@ const amount = new Intl.NumberFormat("ar-SA", {
   minimumFractionDigits: 2, maximumFractionDigits: 2,
 });
 
+function composeQuotationApproval(paper: HTMLElement) {
+  const pair = paper.querySelector(".qf-approval-pair");
+  const signature = pair?.querySelector<HTMLImageElement>("[data-quote-signature]");
+  const stamp = pair?.querySelector<HTMLImageElement>("[data-quote-stamp]");
+  if (!pair || !signature?.naturalWidth || !stamp?.naturalWidth || pair.querySelector("canvas")) return;
+
+  const image = document.createElement("canvas");
+  image.className = "qf-approval-print-image";
+  image.setAttribute("role", "img");
+  image.setAttribute("aria-label", "ختم الشركة فوق توقيع المعتمد");
+  image.width = 576;
+  image.height = 240;
+  const context = image.getContext("2d");
+  if (!context) return;
+
+  const drawImage = (source: HTMLImageElement, start: number, width: number) => {
+    const scale = Math.min(width / source.naturalWidth, image.height / source.naturalHeight);
+    const renderedWidth = source.naturalWidth * scale;
+    const renderedHeight = source.naturalHeight * scale;
+    context.drawImage(source, start + (width - renderedWidth) / 2, (image.height - renderedHeight) / 2,
+      renderedWidth, renderedHeight);
+  };
+
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, image.width, image.height);
+  context.globalCompositeOperation = "multiply";
+  drawImage(signature, 72, 504);
+  drawImage(stamp, 0, 432);
+  pair.appendChild(image);
+  return image;
+}
+
 async function printQuotation() {
   const paper = document.querySelector<HTMLElement>(".qf-paper");
   if (!paper) return;
 
   const contacts = paper.querySelector<HTMLElement>(".qf-footer-branches");
   const printStyle = document.createElement("style");
+  let approvalImage: HTMLCanvasElement | undefined;
+  const cleanup = () => {
+    approvalImage?.remove();
+    printStyle.remove();
+  };
 
   try {
     await Promise.all(Array.from(paper.querySelectorAll("img"), img => img.decode()));
@@ -91,11 +128,13 @@ async function printQuotation() {
         }
       }
     `;
-    document.head.appendChild(printStyle);
-    window.addEventListener("afterprint", () => printStyle.remove(), { once: true });
+    approvalImage = composeQuotationApproval(paper);
+    document.body.appendChild(printStyle);
+    window.addEventListener("afterprint", cleanup, { once: true });
     window.print();
   } catch (error: unknown) {
-    printStyle.remove();
+    window.removeEventListener("afterprint", cleanup);
+    cleanup();
     const reason = error instanceof Error
       ? error.name + " — " + error.message
       : String(error);
@@ -154,7 +193,25 @@ function Details() {
     (Number(actor?.id) === 1 && actorRole === "admin") ||
     (Number(actor?.id) === 4 && actorRole === "technical_manager" &&
       Number(actor?.branch_id) === 1 &&
-      quote !== null && "branch_id" in quote && Number(quote.branch_id) === 1);
+      Number(quote?.branch_id) === 1);
+
+  useEffect(() => {
+    const paper = document.querySelector<HTMLElement>(".qf-paper");
+    const pair = paper?.querySelector(".qf-approval-pair");
+    if (!paper || !pair) return;
+
+    let active = true;
+    let approvalImage: HTMLCanvasElement | undefined;
+    Promise.all(Array.from(pair.querySelectorAll("img"), img => img.decode()))
+      .then(() => {
+        if (active) approvalImage = composeQuotationApproval(paper);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      approvalImage?.remove();
+    };
+  }, [quote]);
 
   useEffect(() => {
     let active = true;

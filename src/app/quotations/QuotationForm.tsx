@@ -64,6 +64,7 @@ export type SavedLine = {
 
 export type SavedQuote = {
   id: number;
+  branch_id: number | null;
   draft_version: number;
   status: string;
   quote_no: string;
