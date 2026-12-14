@@ -1,17 +1,8 @@
 import { saudiRiyalsInWords } from "./saudiRiyalsInWords";
 import type { SavedQuote } from "./QuotationForm";
+import { companyBankAccounts } from "@/lib/companyBankAccounts";
 
 const khobarBranchId = 3;
-const defaultBank = {
-  name: "مصرف الراجحي",
-  account: "554608010658441",
-  iban: "SA32 8000 0554 6080 1065 8441",
-};
-const khobarBank = {
-  name: "بنك البلاد",
-  account: "742140609090003",
-  iban: "SA44 1500 0742 1406 0909 0003",
-};
 
 const price = new Intl.NumberFormat("ar-SA", {
   minimumFractionDigits: 2,
@@ -63,7 +54,7 @@ function printImageUrl(value: string | null | undefined) {
 
 export default function QuotationPaper({ quote, total }: { quote: SavedQuote; total: number }) {
   const totalInWords = saudiRiyalsInWords(total);
-  const bank = Number(quote.branch_id) === khobarBranchId ? khobarBank : defaultBank;
+  const bank = Number(quote.branch_id) === khobarBranchId ? companyBankAccounts.bilad : companyBankAccounts.rajhi;
   const approved = quote.status === "Approved" && quote.approved_by != null;
   const signedBySaleh = approved && Number(quote.approved_by) === 4;
   const rows = quote.quotation_items;

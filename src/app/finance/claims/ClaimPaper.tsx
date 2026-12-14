@@ -1,7 +1,11 @@
 import { money } from "../finance-ui";
-import type { Claim } from "./claim-data";
+import type { ClaimDocument } from "./claim-data";
 
-export default function ClaimPaper({ claim, branch }: { claim: Claim; branch: string }) {
+export default function ClaimPaper({ claim, branch, preview = false }: {
+  claim: ClaimDocument;
+  branch: string;
+  preview?: boolean;
+}) {
   return <article dir="rtl" className="space-y-5 bg-white p-4 text-slate-950 shadow-sm sm:p-8 print:p-0 print:shadow-none">
     <style>{`@media print {
       @page { size: A4; margin: 12mm }
@@ -19,6 +23,7 @@ export default function ClaimPaper({ claim, branch }: { claim: Claim; branch: st
       <div>
         <h1 className="font-bold">مطالبة مالية رقم <bdi>{claim.claim_number}</bdi></h1>
         <time dateTime={claim.issue_date} dir="ltr">{claim.issue_date}</time>
+        <p>{preview ? "معاينة قبل الحفظ" : claim.approved_at ? "معتمدة" : "غير معتمدة"}</p>
       </div>
     </header>
 
@@ -64,6 +69,11 @@ export default function ClaimPaper({ claim, branch }: { claim: Claim; branch: st
         <p dir="auto" className="whitespace-pre-wrap break-words">{claim.bank_details}</p>
       </div>}
       <p className="pt-2">وتفضلوا بقبول فائق الاحترام.</p>
+      {claim.approved_at && (
+        <p>اعتمدها {claim.approved_by_name} بتاريخ {new Intl.DateTimeFormat("ar-SA", {
+          calendar: "gregory", timeZone: "Asia/Riyadh", dateStyle: "medium",
+        }).format(new Date(claim.approved_at))}</p>
+      )}
       <div className="grid grid-cols-2 gap-6 pt-6 text-center font-semibold">
         <p className="border-t pt-2">إدارة الحسابات</p>
         <p className="border-t pt-2">مدير المختبر</p>

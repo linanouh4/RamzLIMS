@@ -3,14 +3,20 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "@/lib/supabase";
 import { allExcelRows } from "@/lib/excelExport";
+import { companyBankAccounts } from "@/lib/companyBankAccounts";
 import { financeField as field, financePanel, financePrimary, financeSecondary, money, riyadhDate } from "../finance-ui";
-import { claimError, claimTotals, type Claim, type ClaimInput, type ClaimItem } from "./claim-data";
+import ClaimPaper from "./ClaimPaper";
+import { claimError, claimTotals, type Claim, type ClaimDocument, type ClaimInput, type ClaimItem } from "./claim-data";
 
 type Client = { id: number; client_name: string; client_number: string | null };
 type Project = { id: number; project_name: string };
 type Line = { key: number } & Record<keyof ClaimItem, string>;
 
 const defaultTerms = "تحتفظ شركة رمز الإمارات بحقها في الاحتفاظ بالتقارير أو إيقاف تقديم الخدمات إذا تأخر العميل في سداد الفواتير المستحقة خلال فترة السداد المتفق عليها في العقد.";
+const bankOptions = Object.values(companyBankAccounts).map(bank => ({
+  name: bank.name,
+  details: `${bank.name}\nرقم الحساب: ${bank.account}\nIBAN: ${bank.iban}`,
+}));
 
 const itemFields = [
   ["description", "بيان الأعمال", "text", 500],
@@ -30,11 +36,12 @@ function draftLine(key: number, item?: ClaimItem): Line {
   };
 }
 
-export default function ClaimEditor({ initial, initialBranch, fixedBranch, branches, close, saved }: {
+export default function ClaimEditor({ initial, initialBranch, fixedBranch, branches, crossBranchLookup, close, saved }: {
   initial: Claim | null;
   initialBranch: string;
   fixedBranch: boolean;
   branches: { id: number; name: string }[];
+  crossBranchLookup: boolean;
   close: () => void;
   saved: (claim: Claim) => void;
 }) {
@@ -52,39 +59,48 @@ export default function ClaimEditor({ initial, initialBranch, fixedBranch, branc
   const [lines, setLines] = useState<Line[]>(initial ? initial.items.map((item, index) => draftLine(index, item)) : [draftLine(0)]);
   const [nextKey, setNextKey] = useState(lines.length);
   const [vatRate, setVatRate] = useState(String(initial?.vat_rate ?? 15));
+  const [bankDetails, setBankDetails] = useState(initial?.bank_details ?? "");
+  const [preview, setPreview] = useState<{ header: ClaimInput; document: ClaimDocument; branchName: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const totals = claimTotals(lines.map(line => Number(line.amount)), Number(vatRate));
   const clientId = client?.id;
+  const savedBankDetails = initial?.bank_details;
+  const hasLegacyBankDetails = Boolean(savedBankDetails && !bankOptions.some(bank => bank.details === savedBankDetails));
 
   useEffect(() => {
     if (!branch || !clientId) return;
     let active = true;
-    const query = supabase.from("projects").select("id,project_name")
-      .eq("branch_id", Number(branch)).eq("client_id", clientId).order("project_name").order("id");
-    void allExcelRows((from, to) => query.range(from, to)).then(data => {
+    const query = crossBranchLookup
+      ? supabase.rpc("list_financial_claim_projects", { p_branch: Number(branch), p_client: clientId })
+      : supabase.from("projects").select("id,project_name")
+          .eq("branch_id", Number(branch)).eq("client_id", clientId).order("project_name").order("id");
+    void allExcelRows<Project>((from, to) => query.range(from, to)).then(data => {
       if (active) setProjects(data);
     }).catch(() => {
       if (active) setProjectError("تعذّر تحميل مشاريع العميل.");
     });
     return () => { active = false; };
-  }, [branch, clientId]);
+  }, [branch, clientId, crossBranchLookup]);
 
   useEffect(() => {
     if (!branch || !search.trim() || clientId) return;
     let active = true;
     const timer = window.setTimeout(async () => {
       const term = search.trim().replace(/[\\%_]/g, "\\$&");
-      const { data, error } = await supabase.from("clients").select("id,client_name,client_number")
-        .eq("branch_id", Number(branch)).ilike("client_name", `%${term}%`)
-        .order("client_name").order("id").limit(30);
+      const pattern = `%${term}%`;
+      const { data, error } = crossBranchLookup
+        ? await supabase.rpc("search_financial_claim_clients", { p_branch: Number(branch), p_pattern: pattern })
+        : await supabase.from("clients").select("id,client_name,client_number")
+            .eq("branch_id", Number(branch)).ilike("client_name", pattern)
+            .order("client_name").order("id").limit(30);
       if (!active) return;
       if (error) setSearchError("تعذّر البحث عن العملاء.");
       else setClients(data ?? []);
       setFinding(false);
     }, 250);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [branch, search, clientId]);
+  }, [branch, search, clientId, crossBranchLookup]);
 
   function clearClient() {
     setClient(null);
@@ -97,21 +113,22 @@ export default function ClaimEditor({ initial, initialBranch, fixedBranch, branc
     setProjectError("");
   }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
+  function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
-    if (!branch || !client || !lines.length || totals.subtotal <= 0) {
-      setError("اختاري الفرع والعميل وأضيفي بنودًا بإجمالي أكبر من صفر.");
+    if (busy || preview) return;
+    const selectedBranch = branches.find(item => String(item.id) === branch);
+    if (!selectedBranch || !client || !lines.length || totals.subtotal <= 0) {
+      setError("يرجى اختيار الفرع والعميل وإضافة بنود بإجمالي أكبر من صفر.");
       return;
     }
     const values = new FormData(event.currentTarget);
     const value = (name: string) => String(values.get(name) ?? "").trim();
     const header: ClaimInput = {
       id: initial?.id, revision: initial?.revision,
-      branch_id: Number(branch), client_id: client.id, project_id: project ? Number(project) : null,
+      branch_id: selectedBranch.id, client_id: client.id, project_id: project ? Number(project) : null,
       claim_number: value("claim_number"), issue_date: value("issue_date"), attention: value("attention"),
       subject: value("subject"), payment_days: Number(value("payment_days")), terms: value("terms"),
-      bank_details: value("bank_details"), total_in_words: value("total_in_words"), vat_rate: Number(vatRate),
+      bank_details: bankDetails, total_in_words: value("total_in_words"), vat_rate: Number(vatRate),
     };
     const items: ClaimItem[] = lines.map(line => ({
       description: line.description.trim(), permit_number: line.permit_number.trim() || null,
@@ -119,10 +136,27 @@ export default function ClaimEditor({ initial, initialBranch, fixedBranch, branc
       report_number: line.report_number.trim() || null, points: line.points === "" ? null : Number(line.points),
       amount: Number(line.amount),
     }));
+    const projectName = projects.find(item => String(item.id) === project)?.project_name ?? "";
+    setPreview({
+      header,
+      branchName: selectedBranch.name,
+      document: {
+        ...header, client_name: client.client_name, project_name: projectName, items,
+        subtotal: totals.subtotal, vat_amount: totals.vat, total: totals.total,
+        approved_at: null, approved_by_name: null,
+      },
+    });
+    setError("");
+  }
+
+  async function save() {
+    if (!preview || busy) return;
     setBusy(true);
     setError("");
     try {
-      const { data, error } = await supabase.rpc("save_financial_claim", { p_claim: header, p_items: items });
+      const { data, error } = await supabase.rpc("save_financial_claim", {
+        p_claim: preview.header, p_items: preview.document.items,
+      });
       if (error) throw error;
       const claim = Array.isArray(data) ? data[0] : data;
       if (!claim) throw new Error("تعذّر استلام المطالبة المحفوظة.");
@@ -134,12 +168,14 @@ export default function ClaimEditor({ initial, initialBranch, fixedBranch, branc
     }
   }
 
-  return <form onSubmit={save} className="space-y-4 print:hidden">
+  return <>
+  <form onSubmit={review} hidden={Boolean(preview)} className="space-y-4 print:hidden">
+    {initial?.approved_at && <p className="rounded bg-amber-50 p-3 text-amber-900">بعد حفظ التعديل تحتاج المطالبة إلى اعتماد جديد.</p>}
     <fieldset disabled={busy} className="space-y-4">
       <section className={`${financePanel} grid gap-4 sm:grid-cols-2`}>
         <label>الفرع
           <select className={field} required disabled={fixedBranch} value={branch} onChange={event => { setBranch(event.target.value); clearClient(); }}>
-            <option value="">اختاري الفرع</option>
+            <option value="">اختر الفرع</option>
             {branches.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         </label>
@@ -215,15 +251,36 @@ export default function ClaimEditor({ initial, initialBranch, fixedBranch, branc
         </dl>
         <label className="sm:col-span-2">الإجمالي كتابةً<input className={field} name="total_in_words" maxLength={300} defaultValue={initial?.total_in_words} /></label>
         <label>شروط إضافية<textarea className={field} name="terms" maxLength={2000} rows={3} defaultValue={initial?.terms ?? defaultTerms} /></label>
-        <label>بيانات الحساب البنكي للتحويل<textarea className={field} name="bank_details" maxLength={600} rows={3}
-          placeholder="المصرف ورقم الحساب والآيبان" defaultValue={initial?.bank_details} /></label>
+        <div>
+          <label>الحساب البنكي للتحويل
+            <select className={field} value={bankDetails} onChange={event => setBankDetails(event.target.value)}>
+              <option value="">بدون حساب بنكي</option>
+              {bankOptions.map(bank => <option key={bank.name} value={bank.details}>{bank.name}</option>)}
+              {hasLegacyBankDetails && <option value={savedBankDetails}>بيانات الحساب المحفوظة</option>}
+            </select>
+          </label>
+          {bankDetails && <p dir="auto" className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-700">{bankDetails}</p>}
+        </div>
       </section>
     </fieldset>
 
     {error && <p role="alert" className="rounded bg-red-50 p-3 text-red-800">{error}</p>}
     <div className="flex flex-wrap gap-2">
-      <button type="submit" className={financePrimary} disabled={busy}>{busy ? "جارٍ الحفظ…" : "حفظ المطالبة"}</button>
+      <button type="submit" className={financePrimary}>معاينة المطالبة</button>
       <button type="button" className={financeSecondary} disabled={busy} onClick={close}>إلغاء</button>
     </div>
-  </form>;
+  </form>
+  {preview && <section className="space-y-4" aria-label="معاينة المطالبة">
+    <div className="flex flex-wrap gap-2 print:hidden">
+      <button type="button" className={financeSecondary} disabled={busy} onClick={() => {
+        setPreview(null);
+        setError("");
+      }}>الرجوع للتعديل</button>
+      <button type="button" className={financePrimary} disabled={busy}
+        onClick={() => void save()}>{busy ? "جارٍ الحفظ…" : "حفظ المطالبة"}</button>
+    </div>
+    {error && <p role="alert" className="rounded bg-red-50 p-3 text-red-800 print:hidden">{error}</p>}
+    <ClaimPaper claim={preview.document} branch={preview.branchName} preview />
+  </section>}
+  </>;
 }

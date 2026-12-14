@@ -33,6 +33,7 @@ export type ClaimListRow = {
   client_name: string;
   project_name: string;
   total: number;
+  approved_at: string | null;
 };
 
 export type Claim = ClaimListRow & ClaimHeader & {
@@ -40,7 +41,10 @@ export type Claim = ClaimListRow & ClaimHeader & {
   items: ClaimItem[];
   subtotal: number;
   vat_amount: number;
+  approved_by_name: string | null;
 };
+
+export type ClaimDocument = Omit<Claim, "id" | "revision">;
 
 export const claimBranchWriters = ["branch_manager", "technical_manager"];
 export const claimRoles = ["admin", "accountant", "lab_manager", "quality_manager", ...claimBranchWriters];

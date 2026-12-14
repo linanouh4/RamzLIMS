@@ -17,20 +17,26 @@ const pageSize = 25;
 function FinancialClaims() {
   const actor = getSavedUser();
   const role = actor?.role.trim().toLowerCase();
+  const canApprove = role === "technical_manager" && Number(actor?.id) === 4;
   const branchWriter = claimBranchWriters.includes(role ?? "");
   const qualityReader = role === "quality_manager";
-  const branchOnly = branchWriter || qualityReader;
-  const { branches, branchName } = useFinanceBranches();
+  const fixedBranch = branchWriter && !canApprove;
+  const branchOnly = fixedBranch || qualityReader;
+  const { branches, branchName: defaultBranchName } = useFinanceBranches();
+  const [writableBranches, setWritableBranches] = useState<{ id: number; name: string }[] | null>(null);
+  const [branchError, setBranchError] = useState("");
+  const [branchRetry, setBranchRetry] = useState(0);
   const [branch, setBranch] = useState(() => getPreferredBranch());
   const multiBranchQuality = qualityReader && Number(actor?.id) === 8 && Number(actor?.branch_id) === 1;
   const [qualityBranch, setQualityBranch] = useState(() => getQualityBranchView(actor));
   const assignedBranch = multiBranchQuality ? qualityBranch : branchOnly ? actor?.branch_id : null;
   const canDelete = role === "admin" && Number(actor?.id) === 1;
-  const canWrite = role === "accountant" || canDelete
-    || (branchWriter && Boolean(assignedBranch));
-  const availableBranches = branchWriter && assignedBranch
-    ? [{ id: assignedBranch, name: branchName(assignedBranch) }]
-    : branches;
+  const canWrite = role === "accountant" || canDelete || canApprove
+    || (fixedBranch && Boolean(assignedBranch));
+  const availableBranches = canApprove ? writableBranches ?? []
+    : fixedBranch && assignedBranch ? [{ id: assignedBranch, name: defaultBranchName(assignedBranch) }]
+      : branches;
+  const canOpenEditor = canWrite && (!canApprove || Boolean(writableBranches?.length));
   const [page, setPage] = useState(0);
   const [revision, setRevision] = useState(0);
   const [list, setList] = useState<{ rows: ClaimListRow[]; more: boolean } | null>(null);
@@ -38,8 +44,24 @@ function FinancialClaims() {
   const [detailError, setDetailError] = useState("");
   const [opening, setOpening] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [approving, setApproving] = useState(false);
   const [view, setView] = useState<Claim | null>(null);
   const [editor, setEditor] = useState<{ claim: Claim | null } | null>(null);
+
+  function branchName(id: number) {
+    return writableBranches?.find(item => item.id === id)?.name ?? defaultBranchName(id);
+  }
+
+  useEffect(() => {
+    if (!canApprove) return;
+    let active = true;
+    void supabase.rpc("list_financial_claim_branches").then(({ data, error }) => {
+      if (!active) return;
+      if (error) setBranchError("تعذّر تحميل الفروع المتاحة للمطالبات.");
+      else setWritableBranches(data ?? []);
+    });
+    return () => { active = false; };
+  }, [canApprove, branchRetry]);
 
   useEffect(() => {
     if (branchOnly && !assignedBranch) return;
@@ -47,7 +69,7 @@ function FinancialClaims() {
     async function load() {
       const offset = page * pageSize;
       let query = supabase.from("financial_claims")
-        .select("id,branch_id,claim_number,issue_date,client_name,project_name,total")
+        .select("id,branch_id,claim_number,issue_date,client_name,project_name,total,approved_at")
         .order("issue_date", { ascending: false }).order("id", { ascending: false });
       const scope = assignedBranch || Number(branch);
       if (scope) query = query.eq("branch_id", scope);
@@ -87,6 +109,27 @@ function FinancialClaims() {
     }
   }
 
+  async function approveClaim(claim: Claim) {
+    if (!canApprove || approving || claim.approved_at) return;
+    setApproving(true);
+    setDetailError("");
+    try {
+      const { data, error } = await supabase.rpc("approve_financial_claim", {
+        p_claim_id: claim.id,
+        p_expected_revision: claim.revision,
+      });
+      if (error) throw error;
+      const approved = Array.isArray(data) ? data[0] : data;
+      if (!approved?.approved_at) throw new Error("تعذّر تأكيد اعتماد المطالبة.");
+      setView(approved as Claim);
+      refresh();
+    } catch (error) {
+      setDetailError(claimError(error));
+    } finally {
+      setApproving(false);
+    }
+  }
+
   async function deleteClaim(claim: Claim) {
     if (!canDelete || deleting) return;
     if (!window.confirm(`حذف المطالبة نهائيًا؟\nرقم المطالبة: ${claim.claim_number}\nالعميل: ${claim.client_name}`)) return;
@@ -112,7 +155,7 @@ function FinancialClaims() {
     {editor ? <>
       <h1 className="text-xl font-bold text-blue-900">{editor.claim ? "تعديل المطالبة المالية" : "إنشاء مطالبة مالية"}</h1>
       <ClaimEditor initial={editor.claim} initialBranch={assignedBranch ? String(assignedBranch) : branch}
-        fixedBranch={branchWriter} branches={availableBranches}
+        fixedBranch={fixedBranch} branches={availableBranches} crossBranchLookup={canApprove}
         close={() => setEditor(null)} saved={claim => {
           setEditor(null);
           setView(claim);
@@ -120,12 +163,16 @@ function FinancialClaims() {
         }} />
     </> : view ? <>
       <nav className="flex flex-wrap gap-2 print:hidden" aria-label="إجراءات المطالبة">
-        <button type="button" className={financeSecondary} disabled={deleting}
+        <button type="button" className={financeSecondary} disabled={deleting || approving}
           onClick={() => { setView(null); setDetailError(""); refresh(); }}>رجوع إلى المطالبات</button>
-        {!qualityReader && <button type="button" className={financePrimary} disabled={deleting}
+        {!qualityReader && <button type="button" className={financePrimary} disabled={deleting || approving}
           onClick={() => window.print()}>طباعة / حفظ PDF</button>}
-        {canWrite && <button type="button" className={financeSecondary} disabled={deleting}
+        {canWrite && <button type="button" className={financeSecondary} disabled={deleting || approving || !canOpenEditor}
           onClick={() => setEditor({ claim: view })}>تعديل المطالبة</button>}
+        {canApprove && !view.approved_at && (
+          <button type="button" className={financePrimary} disabled={approving}
+            onClick={() => void approveClaim(view)}>{approving ? "جارٍ الاعتماد…" : "اعتماد المطالبة"}</button>
+        )}
         {canDelete && <button type="button" disabled={deleting}
           className="min-h-11 rounded-lg border border-red-200 px-4 py-2 font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
           onClick={() => void deleteClaim(view)}>{deleting ? "جارٍ الحذف…" : "حذف المطالبة"}</button>}
@@ -136,7 +183,7 @@ function FinancialClaims() {
       <BackButton href={qualityReader || role === "technical_manager" ? "/dashboard" : "/finance"} />
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-blue-900">المطالبات المالية</h1>
-        {canWrite && <button type="button" className={financePrimary} disabled={opening}
+        {canWrite && <button type="button" className={financePrimary} disabled={opening || !canOpenEditor}
           onClick={() => setEditor({ claim: null })}>مطالبة جديدة</button>}
       </header>
 
@@ -149,10 +196,21 @@ function FinancialClaims() {
             changePage(0);
           }}>
             <option value="">جميع الفروع</option>
-            {branches.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            {availableBranches.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         </label>
       </section>}
+      {canApprove && branchError && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p role="alert">{branchError}</p>
+          <button type="button" className={financeSecondary} onClick={() => {
+            setBranchError("");
+            setBranchRetry(attempt => attempt + 1);
+          }}>إعادة تحميل الفروع</button>
+        </div>
+      )}
+      {canApprove && !branchError && writableBranches === null && <p role="status">جارٍ تحميل الفروع…</p>}
+      {canApprove && writableBranches?.length === 0 && <p>لا توجد فروع متاحة لإنشاء مطالبات.</p>}
 
       {multiBranchQuality && <section className={financePanel}>
         <label className="block max-w-sm">الفرع
@@ -181,6 +239,7 @@ function FinancialClaims() {
               <p>{row.client_name}</p>
               {row.project_name && <p>{row.project_name}</p>}
               <p className="text-sm text-slate-600">{branchName(row.branch_id)} <bdi>{row.issue_date}</bdi></p>
+              <p className="text-sm text-slate-600">{row.approved_at ? "معتمدة" : "غير معتمدة"}</p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <strong>{money.format(row.total)}</strong>
