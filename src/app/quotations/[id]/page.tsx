@@ -19,9 +19,6 @@ async function printQuotation() {
   const paper = document.querySelector<HTMLElement>(".qf-paper");
   if (!paper) return;
 
-  const approval = paper.querySelector(".qf-approval-images");
-  const signature = approval?.querySelector<HTMLImageElement>("figure:first-child img");
-  const stamp = approval?.querySelector<HTMLImageElement>("figure:last-child img");
   const contacts = paper.querySelector<HTMLElement>(".qf-footer-branches");
   const printStyle = document.createElement("style");
 
@@ -29,7 +26,7 @@ async function printQuotation() {
     await Promise.all(Array.from(paper.querySelectorAll("img"), img => img.decode()));
     await document.fonts.ready;
 
-    if (!contacts || (approval && (!stamp || !signature))) {
+    if (!contacts) {
       throw new Error("تعذر تجهيز بيانات التذييل.");
     }
 
@@ -246,8 +243,7 @@ function Details() {
   ) / 100;
 
   return (
-    <main className="mx-auto max-w-5xl p-5 text-slate-900">
-      <style>{'@media print { @page { size:A4; margin:14mm } thead {display:table-header-group} tr {break-inside:avoid} }'}</style>
+    <main className="mx-auto max-w-5xl p-5 text-slate-900 print:max-w-none print:p-0">
       <nav className="mb-5 flex flex-wrap gap-5 text-blue-800 print:hidden">
         <BackButton href="/quotations" />
         <button type="button" onClick={() => void printQuotation()}>{ui("طباعة")}</button>
