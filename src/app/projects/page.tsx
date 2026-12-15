@@ -53,13 +53,17 @@ export default function ProjectsPage() {
   const [description, setDescription] = useState("");
   const [clientId, setClientId] = useState("");
   const [clientSearch, setClientSearch] = useState("");
-  const [editingProject, setEditingProject] = useState<{ id: number; branchId: number } | null>(null);
+  const [editingProject, setEditingProject] = useState<{
+    id: number; branchId: number | null; originalClientId: string;
+  } | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
 
+  const adminCanEdit = currentUser?.role.trim().toLowerCase() === "admin";
   const clientQuery = normalizeClientSearch(clientSearch);
-  const matchingClients = clientQuery ? clients.filter(client =>
+  const eligibleClients = editingProject ? clients.filter(client => client.branch_id === editingProject.branchId) : clients;
+  const matchingClients = clientQuery ? eligibleClients.filter(client =>
     normalizeClientSearch(client.client_name ?? "").includes(clientQuery)
-    || normalizeClientSearch(String(client.client_number ?? "")).includes(clientQuery)) : clients;
+    || normalizeClientSearch(String(client.client_number ?? "")).includes(clientQuery)) : eligibleClients;
   const selectedClient = clients.find(client => String(client.id) === clientId);
   const clientOptions = selectedClient && !matchingClients.includes(selectedClient)
     ? [selectedClient, ...matchingClients] : matchingClients;
@@ -76,35 +80,44 @@ export default function ProjectsPage() {
   }
 
   function startProjectEdit(project: {
-    id: number; branch_id: number; project_name: string; project_number: string | null;
+    id: number; branch_id: number | null; project_name: string; project_number: string | null;
     location: string | null; project_status: string; description: string | null; client_id: number | null;
   }) {
-    if (savingEdit || !canEditOwnBranch(currentUser, project.branch_id)) return;
-    setEditingProject({ id: project.id, branchId: project.branch_id });
+    if (savingEdit || (!adminCanEdit && !canEditOwnBranch(currentUser, project.branch_id))) return;
+    const originalClientId = project.client_id?.toString() ?? "";
+    setEditingProject({ id: project.id, branchId: project.branch_id, originalClientId });
     setProjectName(project.project_name);
     setProjectNumber(project.project_number ?? "");
     setLocation(project.location ?? "");
     setStatus(project.project_status);
     setDescription(project.description ?? "");
-    setClientId(project.client_id?.toString() ?? "");
+    setClientId(originalClientId);
     setClientSearch("");
     document.getElementById("project-editor")?.scrollIntoView({ block: "start" });
   }
 
   async function saveProjectEdit() {
-    if (savingEdit || !editingProject || !canEditOwnBranch(currentUser, editingProject.branchId)) return;
-    if (!projectName.trim() || !clients.some(client => Number(client.id) === Number(clientId)
-      && Number(client.branch_id) === editingProject.branchId)) {
+    if (savingEdit || !editingProject || (!adminCanEdit && !canEditOwnBranch(currentUser, editingProject.branchId))) return;
+    const keepsOriginalClient = adminCanEdit && clientId === editingProject.originalClientId;
+    if (!projectName.trim() || (!keepsOriginalClient && !eligibleClients.some(client => String(client.id) === clientId))) {
       alert(ui("يرجى إدخال اسم المشروع واختيار عميل من الفرع نفسه."));
       return;
     }
 
     setSavingEdit(true);
     try {
-      const { error } = await supabase.from("projects").update({
+      const fields = {
         project_name: projectName.trim(), project_number: projectNumber.trim(),
-        location: location.trim(), project_status: status, description: description.trim(), client_id: Number(clientId),
-      }).eq("id", editingProject.id).eq("branch_id", editingProject.branchId).select("id").single();
+        location: location.trim(), project_status: status, description: description.trim(),
+        client_id: clientId ? Number(clientId) : null,
+      };
+      const { error } = adminCanEdit
+        ? await supabase.rpc("admin_update_project", {
+            p_project_id: editingProject.id, p_fields: fields,
+            p_expected_client_id: editingProject.originalClientId ? Number(editingProject.originalClientId) : null,
+          })
+        : await supabase.from("projects").update(fields)
+            .eq("id", editingProject.id).eq("branch_id", editingProject.branchId).select("id").single();
       if (error) throw error;
       clearProjectForm();
       await loadProjects(currentUser ?? undefined);
@@ -680,6 +693,9 @@ export default function ProjectsPage() {
               <select className="w-full rounded-lg border p-3" aria-label={ui("اختر العميل *")}
                 value={clientId} onChange={event => setClientId(event.target.value)}>
                 <option value="">{ui("اختر العميل *")}</option>
+                {clientId && !selectedClient && <option value={clientId}>
+                  {language === "ar" ? "العميل الحالي" : "Current client"}
+                </option>}
                 {clientOptions.map(client => (
                   <option key={client.id} value={client.id}>
                     {client.client_name}{client.client_number ? ` (${client.client_number})` : ""}
@@ -936,7 +952,7 @@ export default function ProjectsPage() {
                               {ui("Open")}
                             </button>
 
-                            {canEditOwnBranch(currentUser, project.branch_id) && <button type="button"
+                            {(adminCanEdit || canEditOwnBranch(currentUser, project.branch_id)) && <button type="button"
                               disabled={savingEdit} onClick={() => startProjectEdit(project)}
                               className="rounded bg-yellow-500 px-3 py-1 text-white">
                               {ui("Edit")}
