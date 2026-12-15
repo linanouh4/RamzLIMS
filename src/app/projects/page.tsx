@@ -19,13 +19,29 @@ type CurrentUser = {
   branch_id: number | null;
 };
 
+type ProjectClient = {
+  id: number;
+  client_name: string;
+  client_number: string | number | null;
+  branch_id: number | null;
+};
+
+function normalizeClientSearch(value: string) {
+  return value.normalize("NFKC")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/[\u064B-\u065F\u0670ـ]/g, "")
+    .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, digit =>
+      String(digit.charCodeAt(0) - (digit <= "\u0669" ? 0x0660 : 0x06f0)))
+    .replace(/\s+/g, " ").trim().toLowerCase();
+}
+
 export default function ProjectsPage() {
   const { language } = useLanguage();
   const ui = useUiText();
   const router = useRouter();
 
   const [projects, setProjects] = useState<any[]>([]);
-  const [clients, setClients] = useState<any[]>([]);
+  const [clients, setClients] = useState<ProjectClient[]>([]);
   const [loading, setLoading] = useState(true);
   const [currentUser, setCurrentUser] =
     useState<CurrentUser | null>(null);
@@ -36,8 +52,17 @@ export default function ProjectsPage() {
   const [status, setStatus] = useState("Active");
   const [description, setDescription] = useState("");
   const [clientId, setClientId] = useState("");
+  const [clientSearch, setClientSearch] = useState("");
   const [editingProject, setEditingProject] = useState<{ id: number; branchId: number } | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
+
+  const clientQuery = normalizeClientSearch(clientSearch);
+  const matchingClients = clientQuery ? clients.filter(client =>
+    normalizeClientSearch(client.client_name ?? "").includes(clientQuery)
+    || normalizeClientSearch(String(client.client_number ?? "")).includes(clientQuery)) : clients;
+  const selectedClient = clients.find(client => String(client.id) === clientId);
+  const clientOptions = selectedClient && !matchingClients.includes(selectedClient)
+    ? [selectedClient, ...matchingClients] : matchingClients;
 
   function clearProjectForm() {
     setEditingProject(null);
@@ -47,6 +72,7 @@ export default function ProjectsPage() {
     setStatus("Active");
     setDescription("");
     setClientId("");
+    setClientSearch("");
   }
 
   function startProjectEdit(project: {
@@ -61,6 +87,7 @@ export default function ProjectsPage() {
     setStatus(project.project_status);
     setDescription(project.description ?? "");
     setClientId(project.client_id?.toString() ?? "");
+    setClientSearch("");
     document.getElementById("project-editor")?.scrollIntoView({ block: "start" });
   }
 
@@ -190,7 +217,7 @@ export default function ProjectsPage() {
         .select("id, client_name, branch_id, client_number")
         .order("client_name", {
           ascending: true,
-        });
+        }).order("id");
 
       // ADMIN يشوف جميع العملاء
       // مدير الفرع يشوف عملاء فرعه فقط
@@ -211,31 +238,8 @@ export default function ProjectsPage() {
         );
       }
 
-      const {
-        data,
-        error,
-      } = await query;
-
-      if (error) {
-        console.error(
-          "LOAD CLIENTS ERROR:",
-          error
-        );
-
-        alert(
-          ui("تعذر تحميل العملاء:\n") +
-            error.message
-        );
-
-        return;
-      }
-
-      console.log(
-        "CLIENTS FOR CURRENT USER:",
-        data
-      );
-
-      setClients(data || []);
+      const data = await allExcelRows<ProjectClient>((from, to) => query.range(from, to));
+      setClients(data);
     } catch (error: any) {
       console.error(
         "LOAD CLIENTS EXCEPTION:",
@@ -507,12 +511,7 @@ export default function ProjectsPage() {
 
     // Reset form
 
-    setProjectName("");
-    setProjectNumber("");
-    setLocation("");
-    setStatus("Active");
-    setDescription("");
-    setClientId("");
+    clearProjectForm();
 
     await loadProjects(currentUser);
   }
@@ -671,31 +670,26 @@ export default function ProjectsPage() {
 
             {/* CLIENT */}
 
-            <select
-              className="border rounded-lg p-3"
-              value={clientId}
-              onChange={(e) =>
-                setClientId(
-                  e.target.value
-                )
-              }
-            >
-              <option value="">
-                {ui("اختر العميل *")}
-              </option>
-
-              {clients.map(
-                (client) => (
-                  <option
-                    key={client.id}
-                    value={client.id}
-                  >
+            <div className="min-w-0 space-y-2">
+              <label className="block">
+                {language === "ar" ? "البحث عن العميل بالاسم أو الرقم" : "Search by client name or number"}
+                <input type="search" value={clientSearch}
+                  onChange={event => setClientSearch(event.target.value)}
+                  className="mt-1 w-full rounded-lg border p-3" />
+              </label>
+              <select className="w-full rounded-lg border p-3" aria-label={ui("اختر العميل *")}
+                value={clientId} onChange={event => setClientId(event.target.value)}>
+                <option value="">{ui("اختر العميل *")}</option>
+                {clientOptions.map(client => (
+                  <option key={client.id} value={client.id}>
                     {client.client_name}{client.client_number ? ` (${client.client_number})` : ""}
                   </option>
-                )
-              )}
-
-            </select>
+                ))}
+              </select>
+              {clientQuery && matchingClients.length === 0 && <p role="status" className="text-sm text-slate-600">
+                {language === "ar" ? "ما في عملاء مطابقين للبحث." : "No clients match your search."}
+              </p>}
+            </div>
 
             {/* PROJECT NAME */}
 
