@@ -4,8 +4,9 @@ import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference"
 import { useEffect, useState } from "react";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import BackButton from "@/components/BackButton";
-import { getSavedUser } from "@/lib/auth";
+import { getSavedUser, saveUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
+import { prepareSignature } from "@/lib/prepareSignature";
 import { getQualityBranchView, qualityBranches, setQualityBranchView, type QualityBranch } from "@/lib/qualityBranchView";
 import { financeField, financePanel, financePrimary, financeSecondary, money, useFinanceBranches } from "../finance-ui";
 import ClaimEditor from "./ClaimEditor";
@@ -50,6 +51,8 @@ function FinancialClaims() {
   const [deleting, setDeleting] = useState(false);
   const [approving, setApproving] = useState(false);
   const [readingStamp, setReadingStamp] = useState(false);
+  const [signatureRequiredFor, setSignatureRequiredFor] = useState<number | null>(null);
+  const [signatureFile, setSignatureFile] = useState<File | null>(null);
   const [stamp, setStamp] = useState<{ claimId: number; image: string } | null>(null);
   const [view, setView] = useState<Claim | null>(null);
   const [editor, setEditor] = useState<{ claim: Claim | null } | null>(null);
@@ -146,14 +149,39 @@ function FinancialClaims() {
       setDetailError("اختر صورة ختم الشركة قبل توقيع المطالبة.");
       return;
     }
+    const needsSignature = signatureRequiredFor === claim.id;
+    if (needsSignature && !signatureFile) return;
     setApproving(true);
     setDetailError("");
     try {
+      if (needsSignature && signatureFile) {
+        let image: string;
+        try {
+          image = await prepareSignature(signatureFile);
+        } catch {
+          throw new Error("تعذّر تجهيز التوقيع. اختر صورة PNG أو JPG أو WebP أصغر.");
+        }
+        const { error: saveError } = await supabase.rpc("save_staff_account_signature", {
+          p_signature: image,
+          p_employee_id: null,
+        });
+        if (saveError) throw saveError;
+        const current = getSavedUser();
+        if (current && Number(current.id) === Number(actor?.id)) saveUser({ ...current, signature: image });
+        setSignatureRequiredFor(null);
+        setSignatureFile(null);
+      }
+
       const { data, error } = await supabase.rpc("sign_financial_claim", {
         p_claim_id: claim.id,
         p_expected_revision: claim.revision,
         p_company_stamp: companyStamp,
       });
+      if (error?.message === "احفظ صورة توقيعك في صفحة حسابي قبل توقيع المطالبة.") {
+        setSignatureRequiredFor(claim.id);
+        setSignatureFile(null);
+        return;
+      }
       if (error) throw error;
       const approved = Array.isArray(data) ? data[0] : data;
       if (!approved?.[approval.date]) throw new Error("تعذّر تأكيد اعتماد المطالبة.");
@@ -201,16 +229,26 @@ function FinancialClaims() {
     </> : view ? <>
       <nav className="flex flex-wrap gap-2 print:hidden" aria-label="إجراءات المطالبة">
         <button type="button" className={financeSecondary} disabled={deleting || approving || readingStamp}
-          onClick={() => { setView(null); setStamp(null); setDetailError(""); refresh(); }}>رجوع إلى المطالبات</button>
+          onClick={() => {
+            setView(null);
+            setStamp(null);
+            setSignatureRequiredFor(null);
+            setSignatureFile(null);
+            setDetailError("");
+            refresh();
+          }}>رجوع إلى المطالبات</button>
         {!qualityReader && <button type="button" className={financePrimary} disabled={deleting || approving || readingStamp}
           onClick={() => window.print()}>طباعة / حفظ PDF</button>}
         {canWrite && <button type="button" className={financeSecondary} disabled={deleting || approving || readingStamp || !canOpenEditor}
           onClick={() => setEditor({ claim: view })}>تعديل المطالبة</button>}
         {approval && canSign(view) && (
           <button type="button" className={financePrimary}
-            disabled={approving || deleting || readingStamp || (canDelete && stamp?.claimId !== view.id)}
+            disabled={approving || deleting || readingStamp || (canDelete && stamp?.claimId !== view.id)
+              || (signatureRequiredFor === view.id && !signatureFile)}
             onClick={() => void approveClaim(view)}>
-            {approving ? "جارٍ الحفظ…" : view[approval.date] ? "إضافة توقيعي" : `موافقة ${approval.label}`}
+            {approving ? "جارٍ الحفظ…"
+              : signatureRequiredFor === view.id ? "حفظ التوقيع وإكمال الموافقة"
+                : view[approval.date] ? "إضافة توقيعي" : `موافقة ${approval.label}`}
           </button>
         )}
         {canDelete && <button type="button" disabled={deleting || approving || readingStamp}
@@ -227,6 +265,13 @@ function FinancialClaims() {
           // eslint-disable-next-line @next/next/no-img-element
           <img src={stamp.image} alt="معاينة ختم الشركة" className="mt-2 h-16 max-w-36 object-contain" />
         )}
+      </section>}
+      {signatureRequiredFor === view.id && canSign(view) && <section className={`${financePanel} print:hidden`}>
+        <label className="block font-semibold" htmlFor="claim-signature-image">صورة توقيعك</label>
+        <p className="text-sm text-slate-600">اختر صورة توقيعك ليُحفظ في حسابك ويُضاف إلى المطالبة.</p>
+        <input id="claim-signature-image" className="mt-2 max-w-full" type="file"
+          accept="image/png,image/jpeg,image/webp" disabled={approving || deleting}
+          onChange={event => setSignatureFile(event.target.files?.[0] ?? null)} />
       </section>}
       {detailError && <p role="alert" className="text-red-800 print:hidden">{detailError}</p>}
       <ClaimPaper claim={view} branch={branchName(view.branch_id)} />

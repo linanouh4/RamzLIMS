@@ -7,6 +7,7 @@ import { useLanguage } from "@/components/LanguageProvider";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { getSavedUser, saveUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
+import { prepareSignature } from "@/lib/prepareSignature";
 
 type Employee = { id: number; full_name: string | null; username: string };
 type Profile = Employee & { role: string; signature: string | null; auth_linked: boolean };
@@ -16,30 +17,6 @@ async function readProfile(employeeId: number | null): Promise<Profile> {
   const { data, error } = await supabase.rpc("staff_account_profile", { p_employee_id: employeeId });
   if (error || !Array.isArray(data) || data.length !== 1) throw error ?? new Error("profile");
   return data[0];
-}
-
-async function prepareSignature(file: File) {
-  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
-    throw new Error("format");
-  }
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const canvas = document.createElement("canvas");
-    const scale = Math.min(1, 900 / img.width, 450 / img.height);
-    canvas.width = Math.max(1, Math.round(img.width * scale));
-    canvas.height = Math.max(1, Math.round(img.height * scale));
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("image");
-    context.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const signature = canvas.toDataURL("image/png");
-    if (signature.length > 700000) throw new Error("size");
-    return signature;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
 }
 
 function SignatureForm({ profile, own, t }: { profile: Profile; own: boolean; t: Translate }) {
