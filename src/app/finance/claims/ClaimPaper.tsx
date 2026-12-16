@@ -7,8 +7,28 @@ export default function ClaimPaper({ claim, branch, preview = false }: {
   branch: string;
   preview?: boolean;
 }) {
+  const accountantSignature = !preview && claim.accountant_approved_at ? claim.accountant_approval_signature : null;
+  const labSignature = !preview && claim.admin_approved_at ? claim.admin_approval_signature : null;
+  const companyStamp = !preview && claim.admin_approved_at ? claim.admin_approval_stamp : null;
+  const labelRow = accountantSignature || labSignature || companyStamp ? "row-start-2" : "row-start-1";
+
   return <article dir="rtl" className="space-y-5 bg-white p-4 text-slate-950 shadow-sm sm:p-8 print:p-0 print:shadow-none">
-    <style>{`@media print {
+    <style>{`
+      .claim-approval-pair {
+        direction: ltr;
+        display: grid;
+        grid-template-columns: 1fr 3fr 1fr;
+        isolation: isolate;
+      }
+      .claim-approval-pair img {
+        grid-row: 1;
+        width: 100%;
+        mix-blend-mode: multiply;
+      }
+      .claim-approval-pair [data-claim-signature] { grid-column: 2 / 4; }
+      .claim-approval-pair [data-claim-stamp] { grid-column: 1 / 3; z-index: 1; }
+
+      @media print {
       @page { size: A4; margin: 12mm }
       thead { display: table-header-group }
       tr { break-inside: avoid }
@@ -66,27 +86,26 @@ export default function ClaimPaper({ claim, branch, preview = false }: {
           }).format(new Date(date))}
         </p>;
       })}
-      <div className="grid grid-cols-2 gap-6 pt-4 text-center font-semibold">
-        <div className="border-t pt-2">
-          <p>إدارة الحسابات</p>
-          {!preview && claim.accountant_approved_at && claim.accountant_approval_signature && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={claim.accountant_approval_signature} alt="توقيع المحاسب" className="mx-auto h-20 max-w-full object-contain" />
-          )}
-        </div>
-        <div className="border-t pt-2">
-          <p>مدير المختبر</p>
-          {!preview && claim.admin_approved_at && <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
-            {claim.admin_approval_signature && (
+      <div className="grid grid-cols-2 items-end gap-x-6 gap-y-1 pt-4 text-center font-semibold">
+        {accountantSignature && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={accountantSignature} alt="توقيع المحاسب"
+            className="col-start-1 row-start-1 mx-auto h-20 max-w-full object-contain" />
+        )}
+        {(labSignature || companyStamp) && (
+          <div className={`col-start-2 row-start-1 mx-auto w-full max-w-52 ${labSignature && companyStamp ? "claim-approval-pair" : "flex justify-center"}`}>
+            {labSignature && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={claim.admin_approval_signature} alt="توقيع مدير المختبر" className="h-20 max-w-full object-contain" />
+              <img data-claim-signature src={labSignature} alt="توقيع مدير المختبر" className="h-20 max-w-full object-contain" />
             )}
-            {claim.admin_approval_stamp && (
+            {companyStamp && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={claim.admin_approval_stamp} alt="ختم الشركة" className="h-20 max-w-full object-contain" />
+              <img data-claim-stamp src={companyStamp} alt="ختم الشركة" className="h-20 max-w-full object-contain" />
             )}
-          </div>}
-        </div>
+          </div>
+        )}
+        <p className={`col-start-1 ${labelRow} border-t pt-2`}>إدارة الحسابات</p>
+        <p className={`col-start-2 ${labelRow} border-t pt-2`}>مدير المختبر</p>
       </div>
     </section>
   </article>;
