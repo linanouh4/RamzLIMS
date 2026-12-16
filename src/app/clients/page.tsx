@@ -39,6 +39,8 @@ export default function ClientsPage() {
   const [loading, setLoading] = useState(true);
 
   const currentRole = currentUser?.role?.trim().toLowerCase();
+  const accountBranchId = currentUser?.branch_id ?? null;
+  const newClientBranchId = currentRole === "admin" ? viewBranchId ?? accountBranchId : accountBranchId;
   const canEdit = Boolean(currentRole) && currentRole !== "quality_manager" && currentRole !== "technical_manager";
   const canDelete = editableBranch(currentUser) === null && Boolean(currentRole) && currentRole !== "quality_manager" && currentRole !== "technical_manager";
 
@@ -142,9 +144,10 @@ export default function ClientsPage() {
       } else if (String(current.role).trim().toLowerCase() === "admin") {
         const branch = new URLSearchParams(window.location.search).get("branch")
           ?? getPreferredBranch(current);
-        const branchId = branch && /^[1-9]\d*$/.test(branch) ? Number(branch) : null;
+        const requestedBranchId = branch && /^[1-9]\d*$/.test(branch) ? Number(branch) : 0;
+        const branchId = Number.isSafeInteger(requestedBranchId) && requestedBranchId > 0 ? requestedBranchId : null;
         setViewBranchId(branchId);
-        if (branchId !== null && Number.isSafeInteger(branchId)) {
+        if (branchId !== null) {
           query = query.eq("branch_id", branchId);
         }
       }
@@ -688,10 +691,7 @@ export default function ClientsPage() {
         <AddClientModal
           open={openModal}
           client={selectedClient}
-          branchId={
-            currentUser?.branch_id ??
-            null
-          }
+          branchId={newClientBranchId}
           onClose={() => {
             setOpenModal(false);
             setSelectedClient(null);

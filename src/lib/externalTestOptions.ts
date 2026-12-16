@@ -1,4 +1,5 @@
 import { quotationTests } from "@/app/quotations/quotationTestCatalog";
+import { soilTestingName, soilTests } from "./soilTesting";
 
 export const sampleCategories = ["تربة", "خرسانة", "أسفلت", "ركام", "مواد بناء"];
 export const drillingService = "جسات تربة";
@@ -36,7 +37,8 @@ export function externalTestOptions(sampleKind: string, catalog: ExternalCatalog
     .map(test => test.name);
 
   const seen = new Set<string>();
-  return [...tests, ...shared].map(name => name.trim()).filter(name => {
+  const soilOptions = selected === normalize("تربة") ? [soilTestingName, ...soilTests.map(test => test.name)] : [];
+  return [...soilOptions, ...tests, ...shared].map(name => name.trim()).filter(name => {
     const key = normalize(name);
     if (!key || /جسات|soil drilling/.test(key) || seen.has(key)) return false;
     seen.add(key);
@@ -48,6 +50,11 @@ export function externalTestMethods(name: string, catalog: ExternalCatalogTest[]
   const key = normalize(name);
   if (!key) return [];
   const registered = catalog.find(row => normalize(row.test_name ?? "") === key && row.standard?.trim());
+  if (key === normalize(soilTestingName)) {
+    return [...new Set([...(registered?.standard ? [registered.standard.trim()] : []), ...soilTests.map(test => test.method)])];
+  }
   if (registered?.standard) return [registered.standard.trim()];
+  const soilTest = soilTests.find(test => normalize(test.name) === key);
+  if (soilTest) return [soilTest.method];
   return quotationTests.find(test => normalize(test.name) === key)?.methods ?? [];
 }

@@ -163,6 +163,7 @@ export default function QuotationPaper({ quote, total }: { quote: SavedQuote; to
           padding: 0; border: 0; vertical-align: top; text-align: start;
         }
         .qf-recipient-band { padding: 1mm 0; overflow-wrap: anywhere; }
+        .qf-recipient-honorific { margin-inline-start: .8em; }
         @media print {
           @page { size: A4 portrait; margin: 10mm 12mm; }
           .qf-paper { font-size: 10pt; line-height: 1.22; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
@@ -203,7 +204,7 @@ export default function QuotationPaper({ quote, total }: { quote: SavedQuote; to
       
           <div className="qf-recipient-band">
             <div>
-              <p>السادة / <strong>{quote.customer_name}</strong> المحترمين</p>
+              <p>السادة / <strong>{quote.customer_name}</strong>{" "}<span className="qf-recipient-honorific">المحترمين</span></p>
       <p>عناية المكرم / {quote.contact_person || "—"} المحترم</p>
       <p>إيميل: <bdi>{quote.email || "—"}</bdi>　 رقم جوال: <bdi>{quote.mobile || "—"}</bdi></p>
                   </div>

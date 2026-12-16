@@ -13,6 +13,7 @@ import { getSavedUser } from "@/lib/auth";
 import ExternalTestRequestForm, { RequestFields, requestFields, reviewFields, approvalFields, toDraft, toPayload, validateReview, printExternalForm, type RequestDraft } from "@/components/ExternalTestRequestForm";
 import { permissions } from "@/lib/permissions";
 import { supplementaryFieldTests } from "@/lib/fieldTaskTypes";
+import { soilTaskType, soilTestingName, soilTests } from "@/lib/soilTesting";
 import { drillingService, externalTestMethods, externalTestOptions, otherTest, sampleCategories, type ExternalCatalogTest } from "@/lib/externalTestOptions";
 
 const approvalBucket = "ramz-external-approval";
@@ -71,6 +72,7 @@ export default function ProjectDetailsPage() {
   const [taskDescription, setTaskDescription] = useState("");
   const [priority, setPriority] = useState("عادي");
   const [testType, setTestType] = useState("");
+  const [soilTaskMethod, setSoilTaskMethod] = useState("");
 
   // =========================
   // Optional link to a specific test on a project sample.
@@ -217,6 +219,7 @@ export default function ProjectDetailsPage() {
   const requestedMethods = customRequestedTest ? [] : externalTestMethods(requestedTest, externalTests);
   const standardOptions = [...new Set([
     ...requestedMethods,
+    ...(sampleKind === "تربة" ? soilTests.map(test => test.method) : []),
     "ASTM C39", "ASTM C805", "ASTM D1556", "ASTM D1557", "ASTM D1883", "ASTM D2216", "ASTM D7830", "AASHTO T 191",
   ])];
   const [paymentMethod, setPaymentMethod] = useState("");
@@ -283,6 +286,7 @@ export default function ProjectDetailsPage() {
     setTaskDescription("");
     setPriority("عادي");
     setTestType("");
+    setSoilTaskMethod("");
   }
 
   async function saveTask() {
@@ -351,7 +355,9 @@ export default function ProjectDetailsPage() {
         technician_id: Number(technicianId),
         sample_test_id: testType !== "soil-drilling" && sampleTestId ? Number(sampleTestId) : null,
         task_name: taskName,
-        task_description: taskDescription,
+        task_description: testType === soilTaskType
+          ? [soilTaskMethod, taskDescription.trim()].filter(Boolean).join("\n")
+          : taskDescription,
         priority,
         test_type: testType,
         is_test: false,
@@ -2396,7 +2402,7 @@ async function loadProject() {
 
                           <p>
                             {ui("🧪 نوع الفحص:")}{" "}
-                            {task.test_type || "-"}
+                            {task.test_type === soilTaskType ? ui(soilTestingName) : task.test_type || "-"}
                           </p>
 
                           <p>
@@ -2568,8 +2574,11 @@ async function loadProject() {
                   const nextType = e.target.value;
                   const previous = supplementaryFieldTests[testType as keyof typeof supplementaryFieldTests];
                   const next = supplementaryFieldTests[nextType as keyof typeof supplementaryFieldTests];
-                  if (!taskName.trim() || taskName === previous?.name) setTaskName(next?.name ?? "");
+                  const previousName = testType === soilTaskType ? soilTestingName : previous?.name;
+                  const nextName = nextType === soilTaskType ? soilTestingName : next?.name;
+                  if (!taskName.trim() || taskName === previousName) setTaskName(nextName ?? "");
                   if (!taskDescription.trim() || taskDescription === previous?.method) setTaskDescription(next?.method ?? "");
+                  setSoilTaskMethod("");
                   setTestType(nextType);
                 }}
                 className="w-full border rounded-lg p-3"
@@ -2582,6 +2591,7 @@ async function loadProject() {
                 <option value="concrete-strength">
                   {ui("فحص قوة عينات الخرسانة الأسمنتية")}
                 </option>
+                <option value={soilTaskType}>{ui(soilTestingName)}</option>
 
                 <option value="electrical-density">ASTM D7830 · Electrical Density Gauge / الكثافة بالجهاز الكهربائي</option>
                 {[2, 3].includes(Number(project.branch_id)) && (
@@ -2598,6 +2608,16 @@ async function loadProject() {
 
             </div>
 
+            {testType === soilTaskType && <label className="mb-4 block font-medium">
+              {ui("مواصفة الاختبار")}
+              <select className="mt-2 w-full rounded-lg border p-3" value={soilTaskMethod}
+                onChange={event => setSoilTaskMethod(event.target.value)}>
+                <option value="">{ui("اختيار مواصفة فحص التربة")}</option>
+                {soilTests.map(test => (
+                  <option key={test.method} value={test.method}>{ui(test.name)} · {test.method}</option>
+                ))}
+              </select>
+            </label>}
             {testType !== "soil-drilling" && sampleTestPicker}
             </>}
 
@@ -2758,7 +2778,7 @@ async function loadProject() {
     const choice = e.target.value;
     setCustomRequestedTest(choice === otherTest);
     setRequestedTest(choice === otherTest ? "" : choice);
-    setTestMethod(choice === otherTest ? "" : externalTestMethods(choice, externalTests)[0] ?? "");
+    setTestMethod(choice === otherTest || choice === soilTestingName ? "" : externalTestMethods(choice, externalTests)[0] ?? "");
     if (choice === drillingService) setSampleKind("تربة");
   }}>
   <option value="" disabled>{ui(sampleKind ? "اختيار الخدمة أو الاختبار" : "يرجى اختيار فئة العينات أولًا")}</option>
@@ -2766,7 +2786,7 @@ async function loadProject() {
   {requestedTest && !customRequestedTest && !isDrillingRequest && !availableExternalTests.includes(requestedTest) && (
     <option value={requestedTest}>{requestedTest}</option>
   )}
-  {availableExternalTests.map(name => <option key={name} value={name}>{name}</option>)}
+  {availableExternalTests.map(name => <option key={name} value={name}>{ui(name)}</option>)}
   {sampleKind && <option value={otherTest}>{ui("اختبار آخر")}</option>}
 </select>
 {customRequestedTest && <input className="mt-1 block w-full rounded border p-2" required

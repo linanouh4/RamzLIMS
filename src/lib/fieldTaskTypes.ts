@@ -1,3 +1,5 @@
+import { soilTaskType, soilTestingName } from "./soilTesting";
+
 export const supplementaryFieldTests = {
   "rebound-hammer": { name: "اختبار مطرقة الارتداد", method: "ASTM C805" },
   "plate-load": { name: "اختبار التحميل اللوحي للتربة", method: "ASTM D1196" },
@@ -26,6 +28,8 @@ export function fieldTaskDestination(task: FieldTask) {
       return { href: `${base}/electrical-density`, name: "اختبار الكثافة بالجهاز الكهربائي", hasForm: true };
     case "soil-drilling":
       return { href: `/technician#task-${task.id}`, name: "جسات تربة", hasForm: false };
+    case soilTaskType:
+      return { href: `/technician#task-${task.id}`, name: soilTestingName, hasForm: false };
     case "rebound-hammer":
     case "plate-load":
       return { href: `/technician#task-${task.id}`, name: supplementaryFieldTests[type].name, hasForm: false };
