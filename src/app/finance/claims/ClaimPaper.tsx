@@ -1,5 +1,6 @@
 import { money } from "../finance-ui";
-import { claimApproval, claimApprovalStatus, type ClaimDocument } from "./claim-data";
+import { claimApproval, type ClaimDocument } from "./claim-data";
+import ClaimHeader from "./ClaimHeader";
 
 export default function ClaimPaper({ claim, branch, preview = false }: {
   claim: ClaimDocument;
@@ -13,19 +14,7 @@ export default function ClaimPaper({ claim, branch, preview = false }: {
       tr { break-inside: avoid }
     }`}</style>
 
-    <header className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/ramz-company-logo.png" alt="شركة رمز الإمارات" className="h-16 w-32 object-contain" />
-      <div>
-        <p className="font-semibold">شركة رمز الإمارات لفحص التربة والخرسانة</p>
-        <p>{branch}</p>
-      </div>
-      <div>
-        <h1 className="font-bold">مطالبة مالية رقم <bdi>{claim.claim_number}</bdi></h1>
-        <time dateTime={claim.issue_date} dir="ltr">{claim.issue_date}</time>
-        <p>{preview ? "معاينة قبل الحفظ" : claimApprovalStatus(claim)}</p>
-      </div>
-    </header>
+    <ClaimHeader claim={claim} branch={branch} preview={preview} />
 
     <section className="space-y-2 break-words">
       <p>السادة / {claim.client_name} المحترمين</p>
@@ -38,7 +27,7 @@ export default function ClaimPaper({ claim, branch, preview = false }: {
     <div className="overflow-x-auto print:overflow-visible">
       <table className="w-full border-collapse text-sm print:text-xs [&_td]:border [&_td]:p-1.5 [&_th]:border [&_th]:p-1.5">
         <thead className="bg-slate-100 text-start">
-          <tr>{["رقم", "بيان الأعمال", "رقم الرخصة", "اسم الحي", "تاريخ الاختبار", "رقم التقرير", "عدد النقاط", "السعر بالريال"]
+          <tr>{["رقم", "بيان الأعمال", "رقم الرخصة", "اسم الحي", "تاريخ الاختبار", "رقم التقرير", "عدد النقاط", claim.vat_included ? "السعر شامل الضريبة (ر.س)" : "السعر بدون ضريبة (ر.س)"]
             .map(label => <th key={label} scope="col">{label}</th>)}</tr>
         </thead>
         <tbody>

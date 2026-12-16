@@ -21,6 +21,7 @@ type ClaimHeader = {
   bank_details: string;
   total_in_words: string;
   vat_rate: number;
+  vat_included: boolean;
 };
 
 export type ClaimInput = ClaimHeader & { id?: number; revision?: number };
@@ -77,9 +78,16 @@ export function claimError(error: unknown) {
     : "تعذّر إتمام العملية. يرجى إعادة المحاولة.";
 }
 
-export function claimTotals(amounts: number[], vatRate: number) {
-  const subtotalCents = amounts.reduce((total, amount) => total + Math.round(amount * 100), 0);
+export function claimTotals(amounts: number[], vatRate: number, vatIncluded: boolean) {
+  const enteredCents = amounts.reduce((total, amount) => total + Math.round(amount * 100), 0);
   const rateBasisPoints = Math.round(vatRate * 100);
+  if (vatIncluded) {
+    const divisor = 10000 + rateBasisPoints;
+    const subtotalCents = Math.floor(enteredCents / divisor) * 10000
+      + Math.round((enteredCents % divisor) * 10000 / divisor);
+    return { subtotal: subtotalCents / 100, vat: (enteredCents - subtotalCents) / 100, total: enteredCents / 100 };
+  }
+  const subtotalCents = enteredCents;
   const vatCents = Math.floor(subtotalCents / 10000) * rateBasisPoints
     + Math.round((subtotalCents % 10000) * rateBasisPoints / 10000);
   return { subtotal: subtotalCents / 100, vat: vatCents / 100, total: (subtotalCents + vatCents) / 100 };

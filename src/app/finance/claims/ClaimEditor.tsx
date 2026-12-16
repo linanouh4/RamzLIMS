@@ -59,11 +59,12 @@ export default function ClaimEditor({ initial, initialBranch, fixedBranch, branc
   const [lines, setLines] = useState<Line[]>(initial ? initial.items.map((item, index) => draftLine(index, item)) : [draftLine(0)]);
   const [nextKey, setNextKey] = useState(lines.length);
   const [vatRate, setVatRate] = useState(String(initial?.vat_rate ?? 15));
+  const [vatIncluded, setVatIncluded] = useState(initial?.vat_included ?? false);
   const [bankDetails, setBankDetails] = useState(initial?.bank_details ?? "");
   const [preview, setPreview] = useState<{ header: ClaimInput; document: ClaimDocument; branchName: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const totals = claimTotals(lines.map(line => Number(line.amount)), Number(vatRate));
+  const totals = claimTotals(lines.map(line => Number(line.amount)), Number(vatRate), vatIncluded);
   const clientId = client?.id;
   const savedBankDetails = initial?.bank_details;
   const hasLegacyBankDetails = Boolean(savedBankDetails && !bankOptions.some(bank => bank.details === savedBankDetails));
@@ -128,7 +129,7 @@ export default function ClaimEditor({ initial, initialBranch, fixedBranch, branc
       branch_id: selectedBranch.id, client_id: client.id, project_id: project ? Number(project) : null,
       claim_number: value("claim_number"), issue_date: value("issue_date"), attention: value("attention"),
       subject: value("subject"), payment_days: Number(value("payment_days")), terms: value("terms"),
-      bank_details: bankDetails, total_in_words: value("total_in_words"), vat_rate: Number(vatRate),
+      bank_details: bankDetails, total_in_words: value("total_in_words"), vat_rate: Number(vatRate), vat_included: vatIncluded,
     };
     const items: ClaimItem[] = lines.map(line => ({
       description: line.description.trim(), permit_number: line.permit_number.trim() || null,
@@ -224,6 +225,13 @@ export default function ClaimEditor({ initial, initialBranch, fixedBranch, branc
 
       <section className={`${financePanel} space-y-3`}>
         <h2 className="text-lg font-semibold">بنود المطالبة</h2>
+        <label className="block max-w-sm">ضريبة أسعار البنود
+          <select className={field} value={vatIncluded ? "included" : "excluded"}
+            onChange={event => setVatIncluded(event.target.value === "included")}>
+            <option value="excluded">غير شامل الضريبة</option>
+            <option value="included">شامل الضريبة</option>
+          </select>
+        </label>
         {lines.map((line, index) => <fieldset key={line.key} className="grid gap-3 rounded border p-3 sm:grid-cols-2 lg:grid-cols-4">
           <legend className="px-2 font-semibold">البند {index + 1}</legend>
           {itemFields.map(([key, label, type, length]) => <label key={key} className={key === "description" ? "sm:col-span-2" : ""}>{label}
