@@ -50,7 +50,7 @@ function ExpenseAdvanceField({ branchId, advanceId }: { branchId: number; advanc
 
   if (advances === null) {
     return <p role="status" className="text-sm text-slate-600">
-      {failed ? "تعذّر تحميل العهد. أعد فتح تعديل المصروف لتغيير الربط." : "جارٍ تحميل العهد المعتمدة…"}
+      {failed ? "تعذّر تحميل العهد. أعد فتح نموذج المصروف للمحاولة مجددًا." : "جارٍ تحميل العهد المعتمدة…"}
     </p>;
   }
 
@@ -72,6 +72,8 @@ function Transactions() {
   const user = getSavedUser();
   const role = user?.role.trim().toLowerCase();
   const admin = role === "admin";
+  const primaryAdmin = admin && Number(user?.id) === 1;
+  const [entryBranch, setEntryBranch] = useState("");
   const assignedBranch = role === "branch_manager" ? user?.branch_id : null;
   const { branches, branchName } = useFinanceBranches();
   const [branch, setBranch] = useState(() => getPreferredBranch());
@@ -248,14 +250,20 @@ function Transactions() {
             p_amount: Number(value("amount")),
           })
         : kind === "expenses"
-          ? await supabase.from("branch_expenses").insert({
-              branch_id: Number(value("branch")),
-              expense_date: value("date"),
-              supplier_name: value("supplier") || null,
-              description: value("description"),
-              amount: Number(value("amount")),
-              advance_id: Number(value("advance")) || null,
-            })
+          ? primaryAdmin
+            ? await supabase.rpc("ramz_admin_submit_branch_expense", {
+                p_branch: value("branch"), p_date: value("date"), p_amount: value("amount"),
+                p_description: value("description"), p_supplier: value("supplier") || null,
+                p_advance_id: value("advance") || null,
+              })
+            : await supabase.from("branch_expenses").insert({
+                branch_id: Number(value("branch")),
+                expense_date: value("date"),
+                supplier_name: value("supplier") || null,
+                description: value("description"),
+                amount: Number(value("amount")),
+                advance_id: Number(value("advance")) || null,
+              })
           : await supabase.from("customer_invoices").insert({
               branch_id: Number(value("branch")),
               invoice_number: value("invoice"),
@@ -418,6 +426,7 @@ function Transactions() {
             <button type="button" className={creating ? financeSecondary : financePrimary}
               aria-expanded={creating} aria-controls="finance-entry-form" disabled={busy || loading}
               onClick={() => {
+                setEntryBranch(defaultBranch);
                 setCreating(current => !current);
                 setEditing(null);
                 setMessage("");
@@ -443,11 +452,14 @@ function Transactions() {
           <div className="grid gap-3 sm:grid-cols-3">
             {allowedBranches.length ? <label className="min-w-0">
               الفرع
-              <select className={field} name="branch" defaultValue={defaultBranch} required>
+              <select className={field} name="branch" value={entryBranch} onChange={event => setEntryBranch(event.target.value)} required>
                 {allowedBranches.length > 1 && <option value="">اختاري الفرع</option>}
                 {allowedBranches.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
               </select>
-            </label> : idInput("branch", "رقم الفرع", true)}
+            </label> : <label>رقم الفرع
+              <input className={field} type="number" name="branch" min="1" step="1"
+                value={entryBranch} onChange={event => setEntryBranch(event.target.value)} required />
+            </label>}
             <label>التاريخ<input className={field} name="date" type="date" defaultValue={riyadhDate()} required /></label>
             <label>المبلغ بالريال<input className={field} name="amount" type="number" min="0.01" step="0.01" required /></label>
           </div>
@@ -465,7 +477,11 @@ function Transactions() {
           <details className="rounded-lg border border-slate-200 p-3">
             <summary className="cursor-pointer font-medium">{kind === "expenses" ? "ربط بعهدة (اختياري)" : "ربط بعقد أو طلب فحص (اختياري)"}</summary>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              {kind === "expenses" ? idInput("advance", "رقم العهدة المعتمدة") : <>
+              {kind === "expenses" ? (
+                entryBranch && Number(entryBranch) > 0
+                  ? <ExpenseAdvanceField key={entryBranch} branchId={Number(entryBranch)} advanceId={null} />
+                  : <p>اختاري الفرع أولًا لعرض عهدِه المعتمدة.</p>
+              ) : <>
                 {idInput("contract", "رقم العقد")}
                 {idInput("request", "رقم طلب الفحص الخارجي")}
               </>}

@@ -74,6 +74,7 @@ function Advances() {
   const { language } = useLanguage();
   const role = actor?.role.trim().toLowerCase();
   const isBranchManager = role === "branch_manager";
+  const primaryAdmin = role === "admin" && Number(actor?.id) === 1;
   const jeddahTechnician = canSubmitJeddahFinance(actor);
   const technicianId = jeddahTechnician ? actor?.id : null;
   const fixedBranch = isBranchManager || jeddahTechnician;
@@ -86,6 +87,10 @@ function Advances() {
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [submissionMessage, setSubmissionMessage] = useState("");
+  const [requester, setRequester] = useState("");
+  const [requesters, setRequesters] = useState<{ id: number; name: string }[]>([]);
+  const [requesterError, setRequesterError] = useState("");
   const [amount, setAmount] = useState("");
   const [purpose, setPurpose] = useState("");
   const [edit, setEdit] = useState<Advance | null>(null);
@@ -102,6 +107,17 @@ function Advances() {
     void loadBranches();
     return () => { active = false; };
   }, [fixedBranch]);
+
+  useEffect(() => {
+    if (!primaryAdmin || !branchId || revisionTarget) return;
+    let active = true;
+    void supabase.rpc("ramz_list_branch_advance_requesters", { p_branch: Number(branchId) }).then(({ data, error }) => {
+      if (!active) return;
+      if (error) setRequesterError("تعذّر تحميل مسؤولي الفرع.");
+      else setRequesters(data ?? []);
+    });
+    return () => { active = false; };
+  }, [branchId, primaryAdmin, revisionTarget]);
 
   const { start, end } = advanceMonthBounds(month) ?? {};
   useEffect(() => {
@@ -132,15 +148,29 @@ function Advances() {
     event.preventDefault();
     if (busy) return;
     setError("");
+    setSubmissionMessage("");
     setBusy(true);
-    const result = await supabase.rpc("submit_branch_advance", { p_amount: amount, p_purpose: purpose });
-    if (result.error) setError(result.error.message);
-    else {
+    try {
+      const fields = { p_amount: amount, p_purpose: purpose };
+      const { data, error } = primaryAdmin
+        ? await supabase.rpc("ramz_admin_submit_branch_advance", {
+          ...fields, p_branch: Number(branchId), p_requester: requester || null,
+        })
+        : await supabase.rpc("submit_branch_advance", fields);
+      if (error) throw error;
       setAmount("");
       setPurpose("");
+      setMonth(riyadhDate().slice(0, 7));
+      setSubmissionMessage(primaryAdmin && requester
+        ? `تم إنشاء طلب العهدة رقم ${data} بانتظار توقيع مسؤول الفرع.`
+        : `تم تقديم طلب العهدة رقم ${data} للمراجعة.`);
       refresh();
+    } catch (error) {
+      setError(error && typeof error === "object" && "message" in error
+        ? String(error.message) : "تعذّر تقديم طلب العهدة.");
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   async function approve(row: Advance, stage: "accountant" | "lab_manager") {
@@ -217,7 +247,7 @@ function Advances() {
   }
 
   const admin = role === "admin";
-  const labManager = role === "lab_manager" || (role === "admin" && Number(actor?.id) === 1);
+  const labManager = role === "lab_manager" || primaryAdmin;
   return <main dir="rtl" className="mx-auto max-w-5xl space-y-5 p-4 sm:p-8">
     <BackButton href={jeddahTechnician ? "/finance/technician-entries" : "/dashboard"} />
     <header className="flex flex-wrap items-center justify-between gap-3">
@@ -236,6 +266,9 @@ function Advances() {
             onChange={event => {
               savePreferredBranch(event.target.value);
               setSelectedBranch(event.target.value);
+              setRequester("");
+              setRequesters([]);
+              setRequesterError("");
               setList(null);
               setError("");
               setEdit(null);
@@ -260,7 +293,21 @@ function Advances() {
     {revisionTarget && <a className="underline" href="/branch-advances">عرض جميع العهد</a>}
     {linkError && <p role="alert">تعذّر فتح العهدة من الإشعار.</p>}
     {isBranchManager && !branchId && <p>حسابك غير مرتبط بفرع.</p>}
-    {actor?.branch_id && fixedBranch && <form onSubmit={submit} className="space-y-3 rounded-lg border bg-white p-4">
+    {primaryAdmin && !revisionTarget && !branchId && <p>اختاري الفرع حتى تقدّمي طلب عهدة له.</p>}
+    {!revisionTarget && branchId && (primaryAdmin || fixedBranch) && <form onSubmit={submit} className="space-y-3 rounded-lg border bg-white p-4">
+      {primaryAdmin && <>
+        <h2 className="font-semibold">طلب عهدة · {branches?.find(branch => String(branch.id) === String(branchId))?.name ?? `فرع ${branchId}`}</h2>
+        <label className="block">مقدّم الطلب
+          <select className="mt-1 block w-full rounded border p-2" value={requester} onChange={event => setRequester(event.target.value)}>
+            <option value="">اسمي</option>
+            {requesters.map(person => <option key={person.id} value={person.id}>{person.name} · مسؤول الفرع</option>)}
+          </select>
+        </label>
+        {requesterError && <p role="alert" className="text-red-800">{requesterError}</p>}
+        <p className="text-sm text-slate-600">{requester
+          ? "يوقّع مسؤول الفرع قبل مراجعة المحاسب، وبعدها تقدري تعتمدي الطلب."
+          : "إذا قدّمتِ الطلب باسمك، الاعتماد النهائي يحتاج حساب مدير مختبر آخر."}</p>
+      </>}
       <label className="block">المبلغ المطلوب (ريال سعودي)
         <input required type="number" min="0.01" max="9999999999.99" step="0.01" value={amount}
           onChange={event => setAmount(event.target.value)} className="mt-1 block w-full rounded border p-2" />
@@ -269,8 +316,9 @@ function Advances() {
         <textarea required maxLength={2000} value={purpose} onChange={event => setPurpose(event.target.value)}
           className="mt-1 block w-full rounded border p-2" />
       </label>
-      <button disabled={busy} className="rounded bg-blue-800 px-4 py-2 text-white disabled:opacity-50">إرسال الطلب بتوقيعي</button>
+      <button disabled={busy} className="rounded bg-blue-800 px-4 py-2 text-white disabled:opacity-50">{primaryAdmin && requester ? "إرسال لمسؤول الفرع للتوقيع" : "إرسال الطلب بتوقيعي"}</button>
     </form>}
+    {submissionMessage && <p role="status" className="rounded bg-emerald-50 p-3 text-emerald-900">{submissionMessage}</p>}
     {error && <p role="alert" className="rounded bg-red-50 p-3 text-red-800">{error}</p>}
     {loading && <p>جارٍ تحميل الطلبات...</p>}
     {list?.error && <p role="alert" className="rounded bg-red-50 p-3 text-red-800">{list.error}</p>}
@@ -287,10 +335,10 @@ function Advances() {
       </div>
       {role === "accountant" && row.requester_signature && !row.accountant_at &&
         <button disabled={busy} onClick={() => void approve(row, "accountant")} className="rounded bg-blue-800 px-4 py-2 text-white disabled:opacity-50">موافقة المحاسب</button>}
-      {labManager && row.requester_signature && row.accountant_at && !row.lab_manager_at &&
+      {labManager && Number(actor?.id) !== row.requester_id && row.requester_signature && row.accountant_at && !row.lab_manager_at &&
         <button disabled={busy} onClick={() => void approve(row, "lab_manager")} className="rounded bg-blue-800 px-4 py-2 text-white disabled:opacity-50">اعتماد مدير المختبر</button>}
-      {role === "branch_manager" && Number(actor?.id) === row.requester_id && !row.requester_signature &&
-        <button type="button" disabled={busy} onClick={() => void resign(row)} className="rounded bg-blue-800 px-4 py-2 text-white">توقيع الطلب المعدّل</button>}
+      {(isBranchManager || primaryAdmin) && Number(actor?.id) === row.requester_id && !row.requester_signature &&
+        <button type="button" disabled={busy} onClick={() => void resign(row)} className="rounded bg-blue-800 px-4 py-2 text-white">توقيع طلب العهدة</button>}
       <RevisionFollowups kind="advance" id={row.id} openOnLoad={revisionTarget === row.id} disabled={busy}
         canReturn={(role === "accountant" || labManager) && !row.lab_manager_at}
         onChange={() => setRevision(value => value + 1)} fields={<>
