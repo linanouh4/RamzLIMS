@@ -7,7 +7,7 @@ import BackButton from "@/components/BackButton";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { useLanguage } from "@/components/LanguageProvider";
 import { getSavedUser } from "@/lib/auth";
-import { currentPushDevice, disablePushDevice, enablePushDevice, supportsPush } from "@/lib/notificationDevice";
+import { disablePushDevice, enablePushDevice, readyPushDevice, supportsPush } from "@/lib/notificationDevice";
 import { supabase } from "@/lib/supabase";
 import { getQualityBranchView, hasQualityBranchView, setQualityBranchView } from "@/lib/qualityBranchView";
 
@@ -30,6 +30,9 @@ const kinds: Record<string, [string, string]> = {
   field_density_tests: ["فحص كثافة حقلية جديد", "New field density test"],
   field_density_results: ["نتائج كثافة حقلية جديدة", "New field density results"],
   electrical_density_sheets: ["نموذج كثافة كهربائية جديد", "New electrical density form"],
+  financial_claim_created: ["مطالبة مالية جديدة", "New financial claim"],
+  financial_claim_updated: ["مطالبة مالية معدّلة بانتظار المراجعة", "Edited financial claim awaiting review"],
+  push_test: ["إشعار تجريبي للجهاز", "Device notification test"],
   quotations: ["عرض سعر جديد", "New quotation"],
   quotation_items: ["بنود عرض سعر جديدة", "Quotation lines added"],
   quotation_approved: ["تم اعتماد عرض السعر", "Quotation approved"],
@@ -90,6 +93,7 @@ function Inbox() {
   const [deviceStatus, setDeviceStatus] = useState<"checking" | "enabled" | "disabled" | "unsupported">("checking");
   const [deviceBusy, setDeviceBusy] = useState(false);
   const [deviceError, setDeviceError] = useState(false);
+  const [testResult, setTestResult] = useState<"queued" | "failed" | null>(null);
   const [opening, setOpening] = useState<number | null>(null);
   const date = new Intl.DateTimeFormat(ar ? "ar-SA" : "en-GB", {
     calendar: "gregory", timeZone: "Asia/Riyadh", dateStyle: "short", timeStyle: "short",
@@ -156,7 +160,7 @@ function Inbox() {
         return;
       }
       try {
-        const subscription = await currentPushDevice();
+        const subscription = publicKey ? await readyPushDevice(publicKey) : null;
         const result = subscription
           ? await supabase.rpc("ramz_has_push_device", { p_endpoint: subscription.endpoint })
           : null;
@@ -173,6 +177,7 @@ function Inbox() {
     if (deviceBusy || !publicKey) return;
     setDeviceBusy(true);
     setDeviceError(false);
+    setTestResult(null);
     try {
       if (deviceStatus === "enabled") {
         await disablePushDevice();
@@ -183,6 +188,23 @@ function Inbox() {
       }
     } catch {
       setDeviceError(true);
+    } finally {
+      setDeviceBusy(false);
+    }
+  }
+
+  async function testPush() {
+    if (deviceBusy || deviceStatus !== "enabled") return;
+    setDeviceBusy(true);
+    setTestResult(null);
+    try {
+      const subscription = publicKey ? await readyPushDevice(publicKey) : null;
+      if (!subscription) throw new Error("No active subscription");
+      const { error } = await supabase.rpc("ramz_send_push_test", { p_endpoint: subscription.endpoint });
+      if (error) throw error;
+      setTestResult("queued");
+    } catch {
+      setTestResult("failed");
     } finally {
       setDeviceBusy(false);
     }
@@ -201,7 +223,9 @@ function Inbox() {
     } finally {
       const revisionLink = (notice.kind === "revision_requested" || notice.kind === "revision_resubmitted")
         && /^\/(?:branch-requests|branch-advances|contracts)\?revision=[1-9]\d*$/.test(notice.link);
-      if (revisionLink || /^\/(?:[a-z0-9-]+\/)*[a-z0-9-]+$/.test(notice.link)) router.push(notice.link);
+      const claimLink = (notice.kind === "financial_claim_created" || notice.kind === "financial_claim_updated")
+        && /^\/finance\/claims\?claim=[1-9]\d*$/.test(notice.link);
+      if (revisionLink || claimLink || /^\/(?:[a-z0-9-]+\/)*[a-z0-9-]+$/.test(notice.link)) router.push(notice.link);
       else setOpening(null);
     }
   }
@@ -251,6 +275,18 @@ function Inbox() {
               : t("تفعيل الإشعارات على هذا الجهاز", "Enable notifications on this device")}
           </button>
         ) : <p>{t("إشعارات الجوال بانتظار إعداد النشر.", "Device notifications are awaiting deployment configuration.")}</p>}
+        {deviceStatus === "enabled" && (
+          <button type="button" onClick={() => void testPush()} disabled={deviceBusy}
+            className="ms-2 mt-2 rounded border px-3 py-2">
+            {t("جرّب إشعارًا على هذا الجهاز", "Test notifications on this device")}
+          </button>
+        )}
+        {testResult === "queued" && <p role="status" className="mt-2">
+          {t("الإشعار التجريبي في قائمة الإرسال. انتظر وصول تنبيه الجهاز.", "Test notification queued. Wait for the alert on this device.")}
+        </p>}
+        {testResult === "failed" && <p role="alert" className="mt-2 text-red-700">
+          {t("تعذّر طلب الإشعار التجريبي. حدّث الصفحة وتحقّق من تفعيل هذا الجهاز.", "Could not queue the test. Refresh and check that this device is enabled.")}
+        </p>}
         {deviceError && <p role="alert" className="mt-2 text-red-700">{t("تعذّر تغيير إعداد الإشعارات. تحقّق من إذن المتصفح ثم أعد المحاولة.", "Could not change device notifications. Check browser permission and try again.")}</p>}
       </section>
       {readError && <p role="alert" className="text-red-700">{t("تعذّر تصفير عدّاد الإشعارات. اضغطي تحديث للمحاولة مجددًا.", "Could not clear the unread count. Select Refresh to try again.")}</p>}

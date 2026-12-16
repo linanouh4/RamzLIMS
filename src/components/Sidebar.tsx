@@ -1,5 +1,6 @@
 "use client";
 
+import { canSubmitJeddahFinance } from "@/lib/jeddahTechnicianFinance";
 import { canOpenBranchRequests } from "@/lib/branchRequestPermissions";
 import { useUiText } from "@/lib/uiText";
 import { staffRoleLabels } from "@/lib/staffRoles";
@@ -18,6 +19,7 @@ user?: {
 id?: number | string;
 role?: string;
 full_name?: string;
+branch_id?: number | null;
 } | null;
 };
 
@@ -105,6 +107,7 @@ const groups = [
   { title: t("المالية", "Finance"), links: [
     ["/finance", "▥", t("الملخّص المالي", "Financial summary"), leadAdmin || permitted("branch_manager", "accountant", "lab_manager")],
     ["/finance/claims", "▤", t("المطالبات المالية", "Financial claims"), leadAdmin || permitted("branch_manager", "technical_manager", "accountant", "lab_manager", "quality_manager")],
+    ["/finance/technician-entries", "▤", t("عهد وفواتير جدة", "Jeddah advances and invoices"), canSubmitJeddahFinance(user)],
     ["/branch-advances", "↔", t("طلبات صرف العهدة", "Branch advance requests"), permitted("admin", "branch_manager", "accountant", "lab_manager")],
     ["/quotations", "▧", t("عروض الأسعار", "Quotations"), leadAdmin || permitted("branch_manager", "accountant", "technical_manager", "quality_manager")],
   ] },

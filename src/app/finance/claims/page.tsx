@@ -1,7 +1,7 @@
 "use client";
 
 import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import BackButton from "@/components/BackButton";
 import { getSavedUser, saveUser } from "@/lib/auth";
@@ -103,8 +103,7 @@ function FinancialClaims() {
     setPage(next);
   }
 
-  async function openClaim(id: number) {
-    if (opening) return;
+  const openClaim = useCallback(async (id: number) => {
     setOpening(true);
     setDetailError("");
     try {
@@ -116,7 +115,13 @@ function FinancialClaims() {
     } finally {
       setOpening(false);
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    const value = new URLSearchParams(window.location.search).get("claim");
+    const id = Number(value);
+    if (value && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(id)) void openClaim(id);
+  }, [openClaim]);
 
   function canSign(claim: Claim) {
     if (!approval) return false;

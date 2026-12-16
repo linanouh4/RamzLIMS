@@ -1,5 +1,7 @@
 "use client";
 
+import { canSubmitJeddahFinance } from "@/lib/jeddahTechnicianFinance";
+
 import { canEditOwnBranch } from "@/lib/branchManagerEdits";
 import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference";
 import Link from "next/link";
@@ -72,11 +74,14 @@ function Advances() {
   const { language } = useLanguage();
   const role = actor?.role.trim().toLowerCase();
   const isBranchManager = role === "branch_manager";
+  const jeddahTechnician = canSubmitJeddahFinance(actor);
+  const technicianId = jeddahTechnician ? actor?.id : null;
+  const fixedBranch = isBranchManager || jeddahTechnician;
   const [branches, setBranches] = useState<{ id: number; name: string }[] | null>(null);
   const [branchError, setBranchError] = useState("");
   const [selectedBranch, setSelectedBranch] = useState(() => getPreferredBranch());
   const [month, setMonth] = useState(() => riyadhDate().slice(0, 7));
-  const branchId = isBranchManager ? actor?.branch_id || "" : selectedBranch;
+  const branchId = fixedBranch ? actor?.branch_id || "" : selectedBranch;
   const [list, setList] = useState<{ rows: Advance[]; error: string } | null>(null);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -86,7 +91,7 @@ function Advances() {
   const [edit, setEdit] = useState<Advance | null>(null);
 
   useEffect(() => {
-    if (isBranchManager) return;
+    if (fixedBranch) return;
     let active = true;
     async function loadBranches() {
       const { data, error } = await supabase.from("branches").select("id,name").order("name").order("id");
@@ -96,7 +101,7 @@ function Advances() {
     }
     void loadBranches();
     return () => { active = false; };
-  }, [isBranchManager]);
+  }, [fixedBranch]);
 
   const { start, end } = advanceMonthBounds(month) ?? {};
   useEffect(() => {
@@ -104,6 +109,7 @@ function Advances() {
     let active = true;
     async function loadRequests() {
       const base = supabase.from("branch_advances").select("*,branches(*)").order("id", { ascending: false });
+      if (technicianId) base.eq("requester_id", technicianId);
       const { data, error } = await (revisionTarget
         ? base.eq("id", revisionTarget)
         : base.eq("branch_id", branchId).gte("requested_at", start!).lt("requested_at", end!));
@@ -111,7 +117,7 @@ function Advances() {
     }
     void loadRequests();
     return () => { active = false; };
-  }, [branchId, start, end, revision, revisionTarget]);
+  }, [branchId, start, end, revision, revisionTarget, technicianId]);
 
   function refresh() {
     setList(null);
@@ -213,15 +219,15 @@ function Advances() {
   const admin = role === "admin";
   const labManager = role === "lab_manager" || (role === "admin" && Number(actor?.id) === 1);
   return <main dir="rtl" className="mx-auto max-w-5xl space-y-5 p-4 sm:p-8">
-    <BackButton href="/dashboard" />
+    <BackButton href={jeddahTechnician ? "/finance/technician-entries" : "/dashboard"} />
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-2xl font-bold text-slate-900">طلبات صرف العهدة المالية للفروع</h1>
       {canManageQurayyatCustody(actor) && <Link href="/finance/qurayyat-custody" className={financeSecondary}>عهد ومصاريف القريات</Link>}
-      <ExcelDownload file={`branch-advances-${branchId}-${month}`} sheets={advanceSheets}
-        disabled={busy || !hasFilters || loading || rows.length === 0} />
+      {!jeddahTechnician && <ExcelDownload file={`branch-advances-${branchId}-${month}`} sheets={advanceSheets}
+        disabled={busy || !hasFilters || loading || rows.length === 0} />}
     </header>
     <section className="grid gap-3 rounded-lg border bg-white p-4 sm:grid-cols-2">
-      {!isBranchManager && (branchError ? <p role="alert" className="text-red-800">{branchError}</p>
+      {!fixedBranch && (branchError ? <p role="alert" className="text-red-800">{branchError}</p>
         : branches === null ? <p>جارٍ تحميل الفروع...</p>
         : branches.length === 0 ? <p>لا توجد فروع متاحة.</p>
         : <label className="block max-w-sm font-semibold">الفرع
@@ -249,12 +255,12 @@ function Advances() {
           }} />
       </label>
     </section>
-    {!revisionTarget && start && (!isBranchManager || branchId) &&
+    {!jeddahTechnician && !revisionTarget && start && (!isBranchManager || branchId) &&
       <BranchAdvanceBalances month={month} branch={branchId} revision={revision} />}
     {revisionTarget && <a className="underline" href="/branch-advances">عرض جميع العهد</a>}
     {linkError && <p role="alert">تعذّر فتح العهدة من الإشعار.</p>}
     {isBranchManager && !branchId && <p>حسابك غير مرتبط بفرع.</p>}
-    {actor?.branch_id && role === "branch_manager" && <form onSubmit={submit} className="space-y-3 rounded-lg border bg-white p-4">
+    {actor?.branch_id && fixedBranch && <form onSubmit={submit} className="space-y-3 rounded-lg border bg-white p-4">
       <label className="block">المبلغ المطلوب (ريال سعودي)
         <input required type="number" min="0.01" max="9999999999.99" step="0.01" value={amount}
           onChange={event => setAmount(event.target.value)} className="mt-1 block w-full rounded border p-2" />
@@ -330,6 +336,14 @@ function Advances() {
   </main>;
 }
 
+function AdvanceAccess() {
+  const actor = getSavedUser();
+  if (actor?.role === "technician" && !canSubmitJeddahFinance(actor)) {
+    return <p className="p-6" role="alert">حسابك غير مخوّل بتقديم طلب عهدة.</p>;
+  }
+  return <Advances />;
+}
+
 export default function Page() {
-  return <ProtectedRoute allowedRoles={roles}><Advances /></ProtectedRoute>;
+  return <ProtectedRoute allowedRoles={[...roles, "technician"]}><AdvanceAccess /></ProtectedRoute>;
 }
