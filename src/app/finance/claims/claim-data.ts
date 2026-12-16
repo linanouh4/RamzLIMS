@@ -40,6 +40,11 @@ export type ClaimListRow = {
 
 export type Claim = ClaimListRow & ClaimHeader & {
   revision: number;
+  accountant_approved_by: number | null;
+  admin_approved_by: number | null;
+  accountant_approval_signature: string | null;
+  admin_approval_signature: string | null;
+  admin_approval_stamp: string | null;
   items: ClaimItem[];
   subtotal: number;
   vat_amount: number;
@@ -48,7 +53,7 @@ export type Claim = ClaimListRow & ClaimHeader & {
   admin_approved_by_name: string | null;
 };
 
-export type ClaimDocument = Omit<Claim, "id" | "revision">;
+export type ClaimDocument = Omit<Claim, "id" | "revision" | "accountant_approved_by" | "admin_approved_by">;
 
 export const claimBranchWriters = ["branch_manager", "technical_manager"];
 export const claimRoles = ["admin", "accountant", "lab_manager", "quality_manager", ...claimBranchWriters];

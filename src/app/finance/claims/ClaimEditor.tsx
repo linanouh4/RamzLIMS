@@ -146,6 +146,7 @@ export default function ClaimEditor({ initial, initialBranch, fixedBranch, branc
         approved_at: null, approved_by_name: null,
         accountant_approved_at: null, accountant_approved_by_name: null,
         admin_approved_at: null, admin_approved_by_name: null,
+        accountant_approval_signature: null, admin_approval_signature: null, admin_approval_stamp: null,
       },
     });
     setError("");

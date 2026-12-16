@@ -77,9 +77,27 @@ export default function ClaimPaper({ claim, branch, preview = false }: {
           }).format(new Date(date))}
         </p>;
       })}
-      <div className="grid grid-cols-2 gap-6 pt-6 text-center font-semibold">
-        <p className="border-t pt-2">إدارة الحسابات</p>
-        <p className="border-t pt-2">مدير المختبر</p>
+      <div className="grid grid-cols-2 gap-6 pt-4 text-center font-semibold">
+        <div className="border-t pt-2">
+          <p>إدارة الحسابات</p>
+          {!preview && claim.accountant_approved_at && claim.accountant_approval_signature && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={claim.accountant_approval_signature} alt="توقيع المحاسب" className="mx-auto h-20 max-w-full object-contain" />
+          )}
+        </div>
+        <div className="border-t pt-2">
+          <p>مدير المختبر</p>
+          {!preview && claim.admin_approved_at && <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+            {claim.admin_approval_signature && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={claim.admin_approval_signature} alt="توقيع مدير المختبر" className="h-20 max-w-full object-contain" />
+            )}
+            {claim.admin_approval_stamp && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={claim.admin_approval_stamp} alt="ختم الشركة" className="h-20 max-w-full object-contain" />
+            )}
+          </div>}
+        </div>
       </div>
     </section>
   </article>;

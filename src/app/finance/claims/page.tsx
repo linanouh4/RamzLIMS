@@ -10,6 +10,7 @@ import { getQualityBranchView, qualityBranches, setQualityBranchView, type Quali
 import { financeField, financePanel, financePrimary, financeSecondary, money, useFinanceBranches } from "../finance-ui";
 import ClaimEditor from "./ClaimEditor";
 import ClaimPaper from "./ClaimPaper";
+import { readClaimStamp } from "./claim-stamp";
 import { claimApproval, claimApprovalStatus, claimBranchWriters, claimError, claimRoles, type Claim, type ClaimListRow } from "./claim-data";
 
 const pageSize = 25;
@@ -48,6 +49,8 @@ function FinancialClaims() {
   const [opening, setOpening] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [approving, setApproving] = useState(false);
+  const [readingStamp, setReadingStamp] = useState(false);
+  const [stamp, setStamp] = useState<{ claimId: number; image: string } | null>(null);
   const [view, setView] = useState<Claim | null>(null);
   const [editor, setEditor] = useState<{ claim: Claim | null } | null>(null);
 
@@ -112,19 +115,50 @@ function FinancialClaims() {
     }
   }
 
+  function canSign(claim: Claim) {
+    if (!approval) return false;
+    if (!claim[approval.date]) return true;
+    if (approval === claimApproval.admin) {
+      return Number(claim.admin_approved_by) === Number(actor?.id) && !claim.admin_approval_signature;
+    }
+    return approval === claimApproval.accountant
+      && Number(claim.accountant_approved_by) === Number(actor?.id) && !claim.accountant_approval_signature;
+  }
+
+  async function chooseStamp(claimId: number, file?: File) {
+    setStamp(null);
+    setDetailError("");
+    if (!file) return;
+    setReadingStamp(true);
+    try {
+      setStamp({ claimId, image: await readClaimStamp(file) });
+    } catch (error) {
+      setDetailError(claimError(error));
+    } finally {
+      setReadingStamp(false);
+    }
+  }
+
   async function approveClaim(claim: Claim) {
-    if (!approval || approving || deleting || claim[approval.date]) return;
+    if (!approval || approving || deleting || readingStamp || !canSign(claim)) return;
+    const companyStamp = canDelete && stamp?.claimId === claim.id ? stamp.image : null;
+    if (canDelete && !companyStamp) {
+      setDetailError("اختر صورة ختم الشركة قبل توقيع المطالبة.");
+      return;
+    }
     setApproving(true);
     setDetailError("");
     try {
-      const { data, error } = await supabase.rpc("approve_financial_claim", {
+      const { data, error } = await supabase.rpc("sign_financial_claim", {
         p_claim_id: claim.id,
         p_expected_revision: claim.revision,
+        p_company_stamp: companyStamp,
       });
       if (error) throw error;
       const approved = Array.isArray(data) ? data[0] : data;
       if (!approved?.[approval.date]) throw new Error("تعذّر تأكيد اعتماد المطالبة.");
       setView(approved as Claim);
+      setStamp(null);
       refresh();
     } catch (error) {
       setDetailError(claimError(error));
@@ -166,20 +200,34 @@ function FinancialClaims() {
         }} />
     </> : view ? <>
       <nav className="flex flex-wrap gap-2 print:hidden" aria-label="إجراءات المطالبة">
-        <button type="button" className={financeSecondary} disabled={deleting || approving}
-          onClick={() => { setView(null); setDetailError(""); refresh(); }}>رجوع إلى المطالبات</button>
-        {!qualityReader && <button type="button" className={financePrimary} disabled={deleting || approving}
+        <button type="button" className={financeSecondary} disabled={deleting || approving || readingStamp}
+          onClick={() => { setView(null); setStamp(null); setDetailError(""); refresh(); }}>رجوع إلى المطالبات</button>
+        {!qualityReader && <button type="button" className={financePrimary} disabled={deleting || approving || readingStamp}
           onClick={() => window.print()}>طباعة / حفظ PDF</button>}
-        {canWrite && <button type="button" className={financeSecondary} disabled={deleting || approving || !canOpenEditor}
+        {canWrite && <button type="button" className={financeSecondary} disabled={deleting || approving || readingStamp || !canOpenEditor}
           onClick={() => setEditor({ claim: view })}>تعديل المطالبة</button>}
-        {approval && !view[approval.date] && (
-          <button type="button" className={financePrimary} disabled={approving || deleting}
-            onClick={() => void approveClaim(view)}>{approving ? "جارٍ الاعتماد…" : `موافقة ${approval.label}`}</button>
+        {approval && canSign(view) && (
+          <button type="button" className={financePrimary}
+            disabled={approving || deleting || readingStamp || (canDelete && stamp?.claimId !== view.id)}
+            onClick={() => void approveClaim(view)}>
+            {approving ? "جارٍ الحفظ…" : view[approval.date] ? "إضافة توقيعي" : `موافقة ${approval.label}`}
+          </button>
         )}
-        {canDelete && <button type="button" disabled={deleting || approving}
+        {canDelete && <button type="button" disabled={deleting || approving || readingStamp}
           className="min-h-11 rounded-lg border border-red-200 px-4 py-2 font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
           onClick={() => void deleteClaim(view)}>{deleting ? "جارٍ الحذف…" : "حذف المطالبة"}</button>}
       </nav>
+      {canDelete && canSign(view) && <section className={`${financePanel} print:hidden`}>
+        <label className="block font-semibold" htmlFor="claim-company-stamp">ختم الشركة</label>
+        <input id="claim-company-stamp" className="mt-2 max-w-full" type="file"
+          accept="image/png,image/jpeg,image/webp" disabled={approving || deleting || readingStamp}
+          onChange={event => void chooseStamp(view.id, event.target.files?.[0])} />
+        {readingStamp && <p role="status">جارٍ تجهيز الختم…</p>}
+        {stamp?.claimId === view.id && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={stamp.image} alt="معاينة ختم الشركة" className="mt-2 h-16 max-w-36 object-contain" />
+        )}
+      </section>}
       {detailError && <p role="alert" className="text-red-800 print:hidden">{detailError}</p>}
       <ClaimPaper claim={view} branch={branchName(view.branch_id)} />
     </> : <>
