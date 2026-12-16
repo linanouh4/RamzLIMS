@@ -144,6 +144,8 @@ export default function ClaimEditor({ initial, initialBranch, fixedBranch, branc
         ...header, client_name: client.client_name, project_name: projectName, items,
         subtotal: totals.subtotal, vat_amount: totals.vat, total: totals.total,
         approved_at: null, approved_by_name: null,
+        accountant_approved_at: null, accountant_approved_by_name: null,
+        admin_approved_at: null, admin_approved_by_name: null,
       },
     });
     setError("");
@@ -170,7 +172,7 @@ export default function ClaimEditor({ initial, initialBranch, fixedBranch, branc
 
   return <>
   <form onSubmit={review} hidden={Boolean(preview)} className="space-y-4 print:hidden">
-    {initial?.approved_at && <p className="rounded bg-amber-50 p-3 text-amber-900">بعد حفظ التعديل تحتاج المطالبة إلى اعتماد جديد.</p>}
+    {(initial?.approved_at || initial?.accountant_approved_at || initial?.admin_approved_at) && <p className="rounded bg-amber-50 p-3 text-amber-900">بعد حفظ التعديل تحتاج المطالبة إلى اعتماد جديد.</p>}
     <fieldset disabled={busy} className="space-y-4">
       <section className={`${financePanel} grid gap-4 sm:grid-cols-2`}>
         <label>الفرع

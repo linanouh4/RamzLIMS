@@ -34,6 +34,8 @@ export type ClaimListRow = {
   project_name: string;
   total: number;
   approved_at: string | null;
+  accountant_approved_at: string | null;
+  admin_approved_at: string | null;
 };
 
 export type Claim = ClaimListRow & ClaimHeader & {
@@ -42,12 +44,27 @@ export type Claim = ClaimListRow & ClaimHeader & {
   subtotal: number;
   vat_amount: number;
   approved_by_name: string | null;
+  accountant_approved_by_name: string | null;
+  admin_approved_by_name: string | null;
 };
 
 export type ClaimDocument = Omit<Claim, "id" | "revision">;
 
 export const claimBranchWriters = ["branch_manager", "technical_manager"];
 export const claimRoles = ["admin", "accountant", "lab_manager", "quality_manager", ...claimBranchWriters];
+
+export const claimApproval = {
+  accountant: { label: "المحاسب", date: "accountant_approved_at", name: "accountant_approved_by_name" },
+  admin: { label: "مدير المختبر", date: "admin_approved_at", name: "admin_approved_by_name" },
+  technical: { label: "المدير الفني", date: "approved_at", name: "approved_by_name" },
+} as const;
+
+export function claimApprovalStatus(claim: Pick<ClaimListRow, "accountant_approved_at" | "admin_approved_at">) {
+  if (!claim.accountant_approved_at && !claim.admin_approved_at) return "بانتظار موافقة المحاسب ومدير المختبر";
+  if (!claim.accountant_approved_at) return "بانتظار موافقة المحاسب";
+  if (!claim.admin_approved_at) return "بانتظار موافقة مدير المختبر";
+  return "معتمدة";
+}
 
 export function claimError(error: unknown) {
   return error && typeof error === "object" && "message" in error

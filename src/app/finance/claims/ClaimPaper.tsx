@@ -1,5 +1,5 @@
 import { money } from "../finance-ui";
-import type { ClaimDocument } from "./claim-data";
+import { claimApproval, claimApprovalStatus, type ClaimDocument } from "./claim-data";
 
 export default function ClaimPaper({ claim, branch, preview = false }: {
   claim: ClaimDocument;
@@ -23,7 +23,7 @@ export default function ClaimPaper({ claim, branch, preview = false }: {
       <div>
         <h1 className="font-bold">مطالبة مالية رقم <bdi>{claim.claim_number}</bdi></h1>
         <time dateTime={claim.issue_date} dir="ltr">{claim.issue_date}</time>
-        <p>{preview ? "معاينة قبل الحفظ" : claim.approved_at ? "معتمدة" : "غير معتمدة"}</p>
+        <p>{preview ? "معاينة قبل الحفظ" : claimApprovalStatus(claim)}</p>
       </div>
     </header>
 
@@ -69,11 +69,14 @@ export default function ClaimPaper({ claim, branch, preview = false }: {
         <p dir="auto" className="whitespace-pre-wrap break-words">{claim.bank_details}</p>
       </div>}
       <p className="pt-2">وتفضلوا بقبول فائق الاحترام.</p>
-      {claim.approved_at && (
-        <p>اعتمدها {claim.approved_by_name} بتاريخ {new Intl.DateTimeFormat("ar-SA", {
-          calendar: "gregory", timeZone: "Asia/Riyadh", dateStyle: "medium",
-        }).format(new Date(claim.approved_at))}</p>
-      )}
+      {!preview && Object.values(claimApproval).map(approval => {
+        const date = claim[approval.date];
+        return date && <p key={approval.date}>
+          موافقة {approval.label} · {claim[approval.name]} · {new Intl.DateTimeFormat("ar-SA", {
+            calendar: "gregory", timeZone: "Asia/Riyadh", dateStyle: "medium",
+          }).format(new Date(date))}
+        </p>;
+      })}
       <div className="grid grid-cols-2 gap-6 pt-6 text-center font-semibold">
         <p className="border-t pt-2">إدارة الحسابات</p>
         <p className="border-t pt-2">مدير المختبر</p>
