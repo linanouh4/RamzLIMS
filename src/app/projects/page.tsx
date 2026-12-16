@@ -59,8 +59,15 @@ export default function ProjectsPage() {
   const [savingEdit, setSavingEdit] = useState(false);
 
   const adminCanEdit = currentUser?.role.trim().toLowerCase() === "admin";
+  const creationBranchId = adminCanEdit
+    ? Number(getPreferredBranch(currentUser)) || null
+    : currentUser?.branch_id ?? null;
   const clientQuery = normalizeClientSearch(clientSearch);
-  const eligibleClients = editingProject ? clients.filter(client => client.branch_id === editingProject.branchId) : clients;
+  const eligibleClients = editingProject
+    ? clients.filter(client => client.branch_id === editingProject.branchId)
+    : creationBranchId === null
+      ? clients
+      : clients.filter(client => client.branch_id === creationBranchId);
   const matchingClients = clientQuery ? eligibleClients.filter(client =>
     normalizeClientSearch(client.client_name ?? "").includes(clientQuery)
     || normalizeClientSearch(String(client.client_number ?? "")).includes(clientQuery)) : eligibleClients;
@@ -430,37 +437,27 @@ export default function ProjectsPage() {
       return;
     }
 
-    // =========================
-    // حماية إضافية:
-    // التأكد أن العميل من نفس فرع المستخدم
-    // =========================
-
-    const selectedClient =
-      clients.find(
-        (client) =>
-          Number(client.id) ===
-          Number(clientId)
-      );
-
     if (!selectedClient) {
-      alert(
-        ui("العميل غير موجود أو غير تابع لفرعك.")
-      );
+      alert(ui("العميل غير موجود أو غير تابع لفرعك."));
       return;
     }
 
-    if (
-      currentUser.role !== "admin" &&
-      Number(selectedClient.branch_id) !==
-        Number(currentUser.branch_id)
-    ) {
-      alert(
-        ui("لا يمكنك إنشاء مشروع لعميل تابع لفرع آخر.")
-      );
+    const branchId = creationBranchId ?? selectedClient.branch_id;
+    if (branchId === null) {
+      alert(language === "ar"
+        ? "اختر عميلاً مرتبطًا بفرع حتى يمكن تحديد فرع المشروع."
+        : "Select a client assigned to a branch so the project branch can be determined.");
       return;
     }
 
-    const newProject: any = {
+    if (selectedClient.branch_id !== branchId) {
+      alert(language === "ar"
+        ? "اختر عميلاً من نفس الفرع المحدد للمشروع."
+        : "Select a client from the same branch as the project.");
+      return;
+    }
+
+    const newProject = {
       project_name:
         projectName.trim(),
 
@@ -476,27 +473,9 @@ export default function ProjectsPage() {
       description:
         description.trim(),
 
-      client_id:
-        Number(clientId),
+      client_id: selectedClient.id,
+      branch_id: branchId,
     };
-
-    // ADMIN:
-    // إذا كان مرتبطًا بفرع، يحفظ المشروع على فرعه.
-    //
-    // مدير الفرع:
-    // دائمًا يحفظ المشروع على فرعه.
-
-    if (
-      currentUser.branch_id !== null
-    ) {
-      newProject.branch_id =
-        currentUser.branch_id;
-    }
-
-    console.log(
-      "NEW PROJECT:",
-      newProject
-    );
 
     const {
       error,
