@@ -2,7 +2,7 @@
 
 import BackButton from "@/components/BackButton";
 import { useUiText } from "@/lib/uiText";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -45,6 +45,7 @@ export default function ProjectWorkflowView({ mode = "project" }: { mode?: "proj
   const router = useRouter();
 
   const id = params.id as string;
+  const openedIntent = useRef("");
 
   const [project, setProject] = useState<any>(null);
   const [client, setClient] = useState<any>(null);
@@ -1612,10 +1613,20 @@ async function loadProject() {
   useEffect(() => {
     if (loading || !project || mode === "project") return;
     const hash = window.location.hash.slice(1);
-    if (/^(request|task)-[0-9]+$/.test(hash)) {
+    const intent = mode + ":" + id + ":" + hash;
+    if (openedIntent.current === intent) return;
+    openedIntent.current = intent;
+    if (mode === "external" && hash === "new-request" && canCreateContract) {
+      setRequestEdit(null);
+      resetExternalRequestForm();
+      setShowRequestModal(true);
+    } else if (mode === "tasks" && hash === "new-task" && canAssignTask && hasApprovedCustomerContract) {
+      setTaskEdit(null);
+      setShowTaskModal(true);
+    } else if (/^(request|task)-[0-9]+$/.test(hash)) {
       document.getElementById(hash)?.scrollIntoView({ block: "start" });
     }
-  }, [loading, project, mode]);
+  }, [loading, project, mode, id, canCreateContract, canAssignTask, hasApprovedCustomerContract]);
 
   if (loading) {
     return (

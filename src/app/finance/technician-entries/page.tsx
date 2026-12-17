@@ -54,6 +54,13 @@ function JeddahEntries({ staffId }: { staffId: number }) {
     const data = new FormData(form);
     const value = (key: string) => String(data.get(key) ?? "").trim();
     const common = { p_date: value("date"), p_amount: value("amount") };
+    const selectedFile = kind === "expense" ? data.get("receipt") : null;
+    const receipt = selectedFile instanceof File && selectedFile.size > 0 ? selectedFile : null;
+    const extensions: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" };
+    if (receipt && (!extensions[receipt.type] || receipt.size > 10485760)) {
+      setError("يرجى اختيار فاتورة PDF أو JPG أو PNG بحجم لا يتجاوز 10 ميغابايت.");
+      return;
+    }
     setBusy(true);
     setError("");
     setMessage("");
@@ -66,11 +73,30 @@ function JeddahEntries({ staffId }: { staffId: number }) {
           ...common, p_advance_id: value("advance"), p_description: value("description"), p_supplier: value("supplier"),
         });
       if (result.error) throw result.error;
+      // The expense has already been committed. Never resubmit it if the optional upload fails.
       form.reset();
-      setMessage(kind === "invoice"
-        ? "تم تسجيل فاتورة العميل لفرع جدة."
-        : "تم تسجيل المصروف. افتح المرفقات أسفل المصروف وارفع الفاتورة أو الإيصال.");
-      if (kind === "expense") setRevision(current => current + 1);
+      if (kind === "invoice") {
+        setMessage("تم تسجيل فاتورة العميل لفرع جدة.");
+      } else {
+        setRevision(current => current + 1);
+        setMessage("تم تسجيل المصروف. يمكنك إرفاق الفاتورة أو الإيصال من قائمة مصاريفك أدناه.");
+        if (receipt) {
+          try {
+            const expenseId = String(result.data ?? "");
+            if (!/^[1-9][0-9]*$/.test(expenseId)) throw new Error("لم يُرجع النظام رقم المصروف.");
+            const path = `expenses/${expenseId}/${crypto.randomUUID()}.${extensions[receipt.type]}`;
+            const upload = await supabase.storage.from("ramz-finance-attachments")
+              .upload(path, receipt, { contentType: receipt.type, upsert: false });
+            if (upload.error || upload.data?.path !== path) throw upload.error ?? new Error("لم يتم تأكيد رفع الملف.");
+            const verify = await supabase.storage.from("ramz-finance-attachments").createSignedUrl(path, 60);
+            if (verify.error || !verify.data?.signedUrl) throw verify.error ?? new Error("تعذّر تأكيد فتح الملف.");
+            setMessage("تم تسجيل المصروف ورفع الفاتورة بنجاح.");
+            setRevision(current => current + 1);
+          } catch (uploadError) {
+            setError("تم حفظ المصروف بالفعل. لا تعِد تسجيله. تعذّر تأكيد رفع المرفق: " + errorText(uploadError) + " يمكنك التحقق منه أو رفعه من قائمة مصاريفك أدناه.");
+          }
+        }
+      }
     } catch (error) {
       setError(errorText(error));
     } finally {
@@ -114,7 +140,11 @@ function JeddahEntries({ staffId }: { staffId: number }) {
           <label>المورّد (اختياري)<input className={field} name="supplier" maxLength={200} /></label>
           <label>التاريخ<input className={field} name="date" type="date" defaultValue={riyadhDate()} required /></label>
           <label>المبلغ بالريال<input className={field} name="amount" type="number" min="0.01" max="9999999999.99" step="0.01" required /></label>
-          <button className={financePrimary}>حفظ المصروف</button>
+          <label>إرفاق الفاتورة أو الإيصال (اختياري)
+            <input className={field} name="receipt" type="file" accept="application/pdf,image/jpeg,image/png" />
+            <span className="mt-1 block text-xs text-slate-600">PDF أو JPG أو PNG – حتى 10 ميغابايت</span>
+          </label>
+          <button className={financePrimary}>حفظ المصروف والمرفق</button>
         </fieldset>
         {advances?.length === 0 && <p className="mt-3 text-sm">تقدر تضيف مصروف بعد اعتماد العهدة المقدّمة من حسابك.</p>}
       </form>
@@ -126,7 +156,7 @@ function JeddahEntries({ staffId }: { staffId: number }) {
       {expenses?.map(expense => <article key={expense.id} className={`${financePanel} space-y-2`}>
         <h3 className="font-semibold">{expense.description} · {money.format(expense.amount)}</h3>
         <p className="text-sm text-slate-600">العهدة رقم {expense.advance_id} · <bdi>{expense.expense_date}</bdi></p>
-        <FinanceAttachments kind="expenses" id={expense.id} onError={setError} />
+        <FinanceAttachments key={expense.id + ":" + revision} kind="expenses" id={expense.id} onError={setError} defaultOpen />
       </article>)}
     </section>
   </main>;

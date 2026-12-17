@@ -8,6 +8,7 @@ import { useLanguage } from "@/components/LanguageProvider";
 import { useUiText } from "@/lib/uiText";
 import { allExcelRows, excelRowsForIds } from "@/lib/excelExport";
 import { supabase } from "@/lib/supabase";
+import { hasPermission } from "@/lib/permissions";
 import { loadProjectWorkflowScope, projectWorkflowRoles, workflowPath, type ProjectWorkflowMode } from "@/lib/projectWorkflowAccess";
 
 type Project = {
@@ -16,6 +17,7 @@ type Project = {
   project_number: string | null;
   client_id: number | null;
   client_name?: string | null;
+  client_number?: string | number | null;
   branch_id: number | null;
 };
 type Request = {
@@ -23,6 +25,7 @@ type Request = {
   project_id: number;
   request_no: string | null;
   requested_test: string | null;
+  customer_name: string | null;
   status: string | null;
   customer_approval_status: string | null;
   technical_review_status: string | null;
@@ -43,7 +46,13 @@ function normalize(value: unknown) {
     .replace(/[أإآٱ]/g, "ا").replace(/[\u064B-\u065F\u0670ـ]/g, "")
     .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, digit =>
       String(digit.charCodeAt(0) - (digit.charCodeAt(0) >= 0x06F0 ? 0x06F0 : 0x0660)))
-    .trim().toLowerCase();
+    .replace(/ى/g, "ي").replace(/ة/g, "ه")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
+}
+
+function containsWords(value: unknown, query: string) {
+  const haystack = normalize(value);
+  return normalize(query).split(" ").filter(Boolean).every(word => haystack.includes(word));
 }
 
 function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
@@ -56,10 +65,12 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [projectSearch, setProjectSearch] = useState("");
-  const [selectedProject, setSelectedProject] = useState("");
+  const [projectLimit, setProjectLimit] = useState(8);
+  const [canCreate, setCanCreate] = useState(false);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [recordsLoading, setRecordsLoading] = useState(true);
   const [error, setError] = useState("");
   const [recordsError, setRecordsError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -71,7 +82,9 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
     setRecordsError("");
     setProjects([]);
     setEntries([]);
-    setSelectedProject("");
+    setProjectLimit(8);
+    setCanCreate(false);
+    setRecordsLoading(true);
     setPage(1);
     void (async () => {
       let stage = "AUTH";
@@ -79,8 +92,11 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
       try {
         const scope = await loadProjectWorkflowScope();
         if (!active) return;
+        setCanCreate(external
+          ? scope.role === "technical_manager" || hasPermission(scope.role, "createContract")
+          : hasPermission(scope.role, "assignTask"));
         stage = "PROJECTS";
-        let query = supabase.from("projects").select("id,project_name,project_number,client_id,branch_id").order("id", { ascending: false });
+        let query = supabase.from("projects").select("*").order("id", { ascending: false });
         if (scope.listBranch !== null) query = query.eq("branch_id", scope.listBranch);
         const projectRows = await allExcelRows<Project>((from, to) => query.range(from, to));
         if (!active) return;
@@ -89,10 +105,10 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
 
         stage = "CLIENTS";
         const clientIds = [...new Set(projectRows.flatMap(row => row.client_id == null ? [] : [Number(row.client_id)]))];
-        let clients: { id: number; client_name: string | null }[] = [];
+        let clients: { id: number; client_name: string | null; client_number: string | number | null }[] = [];
         try {
-          clients = await excelRowsForIds<{ id: number; client_name: string | null }>(clientIds, (ids, from, to) => {
-            let clientQuery = supabase.from("clients").select("id,client_name").in("id", ids).order("id");
+          clients = await excelRowsForIds<{ id: number; client_name: string | null; client_number: string | number | null }>(clientIds, (ids, from, to) => {
+            let clientQuery = supabase.from("clients").select("id,client_name,client_number").in("id", ids).order("id");
             if (scope.role !== "admin") clientQuery = clientQuery.eq("branch_id", scope.branch_id);
             return clientQuery.range(from, to);
           });
@@ -101,24 +117,33 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
           console.warn("Workflow client name lookup failed", failure);
         }
         if (!active) return;
-        const names = new Map(clients.map(client => [Number(client.id), client.client_name]));
-        const rows = projectRows.map(row => ({ ...row, client_name: names.get(Number(row.client_id)) ?? null }));
+        const clientsById = new Map(clients.map(client => [Number(client.id), client]));
+        const rows = projectRows.map(row => ({
+          ...row,
+          client_name: clientsById.get(Number(row.client_id))?.client_name || row.client_name || null,
+          client_number: clientsById.get(Number(row.client_id))?.client_number ?? null,
+        }));
         setProjects(rows);
+        setLoading(false);
 
         stage = external ? "REQUESTS" : "TASKS";
         const data: Entry[] = [];
+        const requestClientNames = new Map<number, string>();
         // Scope each request to visible project IDs; small batches avoid URL length limits.
         for (let start = 0; active && start < rows.length; start += 75) {
           const ids = rows.slice(start, start + 75).map(row => row.id);
           if (external) {
             const requests = await allExcelRows<Request>((from, to) => supabase.from("external_test_requests")
-              .select("id,project_id,request_no,requested_test,status,customer_approval_status,technical_review_status,lab_manager_approval_status")
+              .select("id,project_id,request_no,requested_test,customer_name,status,customer_approval_status,technical_review_status,lab_manager_approval_status")
               .in("project_id", ids).order("id", { ascending: false }).range(from, to));
-            for (const row of requests) data.push({
-              id: row.id, projectId: row.project_id, number: row.request_no || String(row.id),
-              name: row.requested_test || "", status: row.customer_approval_status || row.status || "",
-              details: [row.technical_review_status || "", row.lab_manager_approval_status || ""],
-            });
+            for (const row of requests) {
+              if (row.customer_name && !requestClientNames.has(Number(row.project_id))) requestClientNames.set(Number(row.project_id), row.customer_name);
+              data.push({
+                id: row.id, projectId: row.project_id, number: row.request_no || String(row.id),
+                name: row.requested_test || "", status: row.customer_approval_status || row.status || "",
+                details: [row.technical_review_status || "", row.lab_manager_approval_status || ""],
+              });
+            }
           } else {
             const tasks = await allExcelRows<Task>((from, to) => supabase.from("tasks")
               .select("id,project_id,branch_task_number,task_name,status,users:technician_id(full_name,username)")
@@ -135,7 +160,7 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
         }
         if (!active) return;
         const allowed = new Set(rows.map(row => Number(row.id)));
-        setProjects(rows);
+        setProjects(rows.map(row => ({ ...row, client_name: row.client_name || requestClientNames.get(Number(row.id)) || null })));
         setEntries(data.filter(row => allowed.has(Number(row.projectId))).sort((a, b) => b.id - a.id));
       } catch (failure) {
         const code = failure && typeof failure === "object" && "code" in failure
@@ -148,20 +173,19 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
           else setError(reference);
         }
       } finally {
-        if (active) setLoading(false);
+        if (active) { setLoading(false); setRecordsLoading(false); }
       }
     })();
     return () => { active = false; };
   }, [external, revision]);
 
   const byId = useMemo(() => new Map(projects.map(row => [Number(row.id), row])), [projects]);
-  const projectText = (p: Project) => [p.project_name, p.project_number, p.client_name].filter(Boolean).join(" — ") || "#" + p.id;
-  const projectOptions = projects.filter(p => normalize(projectText(p)).includes(normalize(projectSearch)));
-  const selected = byId.get(Number(selectedProject));
-  const options = selected && !projectOptions.some(p => p.id === selected.id) ? [selected, ...projectOptions] : projectOptions;
+  const projectText = (p: Project) => [p.project_name, p.project_number, p.client_name, p.client_number].filter(Boolean).join(" — ") || "#" + p.id;
+  const projectOptions = projects.filter(p => containsWords(projectText(p), projectSearch));
+  const createLabel = external ? t("+ إنشاء طلب اختبار خارجي", "+ New external test request") : t("+ إسناد مهمة", "+ Assign task");
   const matches = entries.filter(row => {
     const project = byId.get(Number(row.projectId));
-    return normalize([row.number, row.name, row.status, ui(row.status), ...row.details, ...row.details.map(v => ui(v)), project ? projectText(project) : ""].join(" ")).includes(normalize(search));
+    return containsWords([row.number, row.name, row.status, ui(row.status), ...row.details, ...row.details.map(v => ui(v)), project ? projectText(project) : ""].join(" "), search);
   });
   const pageSize = 25;
   const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
@@ -175,7 +199,7 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
         <h1 className="text-2xl font-bold text-blue-900 sm:text-3xl">
           {external ? t("طلبات الاختبارات الخارجية", "External test requests") : t("إسناد ومتابعة المهام", "Assign & track tasks")}
         </h1>
-        <button type="button" onClick={() => setRevision(value => value + 1)} disabled={loading}
+        <button type="button" onClick={() => setRevision(value => value + 1)} disabled={loading || recordsLoading}
           className="ms-auto rounded-lg border bg-white px-4 py-2 disabled:opacity-50">{t("تحديث", "Refresh")}</button>
       </header>
       {loading ? <p role="status" className="rounded-xl bg-white p-6">{t("جارٍ تحميل البيانات…", "Loading…")}</p> :
@@ -184,21 +208,26 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
           <p className="mt-2 font-mono text-sm" dir="ltr">{error}</p>
         </div> : <>
           <section className="mb-6 rounded-xl bg-white p-5 shadow">
-            <h2 className="mb-4 text-lg font-bold">{external ? t("فتح طلبات مشروع", "Open project requests") : t("إسناد أو متابعة مهام مشروع", "Assign or track project tasks")}</h2>
-            <div className="grid items-end gap-3 md:grid-cols-[1fr_2fr_auto]">
-              <label className="block text-sm font-medium">{t("البحث عن مشروع أو عميل", "Find a project or client")}
-                <input value={projectSearch} onChange={event => { setProjectSearch(event.target.value); setSelectedProject(""); }}
-                  className="mt-1 block w-full rounded-lg border p-3" placeholder={t("اسم أو رقم المشروع", "Project name or number")} />
-              </label>
-              <label className="block text-sm font-medium">{t("اختيار المشروع", "Select project")}
-                <select value={selectedProject} onChange={event => setSelectedProject(event.target.value)} className="mt-1 block w-full rounded-lg border p-3">
-                  <option value="">{options.length ? t("اختر المشروع", "Choose a project") : t("لا توجد مشاريع مطابقة", "No matching projects")}</option>
-                  {options.map(project => <option key={project.id} value={String(project.id)}>{projectText(project)}</option>)}
-                </select>
-              </label>
-              {selected ? <Link href={base + "/" + selected.id} className="rounded-lg bg-blue-700 px-5 py-3 text-center font-medium text-white">{t("فتح", "Open")}</Link> :
-                <button disabled className="rounded-lg bg-gray-300 px-5 py-3 text-gray-600">{t("فتح", "Open")}</button>}
+            <h2 className="mb-2 text-lg font-bold">{canCreate ? (external ? t("إنشاء طلب اختبار خارجي", "Create external test request") : t("إسناد مهمة لفني", "Assign a task to a technician")) : t("فتح سجلات مشروع", "Open project records")}</h2>
+            <label className="block text-sm font-medium">{t("ابحث باسم العميل أو المشروع أو الرقم", "Search client, project or number")}
+              <input value={projectSearch} onChange={event => { setProjectSearch(event.target.value); setProjectLimit(8); }}
+                className="mt-1 block w-full rounded-lg border p-3" placeholder={t("اكتب اسم العميل أو المشروع", "Type client or project name")} />
+            </label>
+            <p className="my-2 text-sm text-slate-500">{t("المشاريع المطابقة:", "Matching projects:")} {projectOptions.length}</p>
+            <div className="space-y-2">
+              {projectOptions.slice(0, projectLimit).map(project => <div key={project.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+                <div className="min-w-0 flex-1">
+                  <strong className="block break-words">{project.project_name || "#" + project.id}</strong>
+                  <p className="break-words text-sm text-slate-600">{[project.client_name, project.project_number, project.client_number].filter(Boolean).join(" — ") || t("بيانات العميل غير متاحة", "Client details unavailable")}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {canCreate && <Link href={base + "/" + project.id + (external ? "#new-request" : "#new-task")} className="rounded-lg bg-blue-700 px-4 py-2 text-center font-medium text-white">{createLabel}</Link>}
+                  <Link href={base + "/" + project.id} className="rounded-lg border px-4 py-2 text-blue-700">{t("عرض", "View")}</Link>
+                </div>
+              </div>)}
+              {!projectOptions.length && <p className="rounded-lg bg-slate-50 p-4">{t("لا توجد مشاريع مطابقة. جرّب اسماً أو رقماً آخر.", "No matching projects. Try a different name or number.")}</p>}
             </div>
+            {projectOptions.length > projectLimit && <button type="button" onClick={() => setProjectLimit(value => value + 25)} className="mt-3 rounded-lg border px-4 py-2">{t("عرض المزيد", "Show more")}</button>}
           </section>
 
           <section className="rounded-xl bg-white p-5 shadow">
@@ -207,7 +236,7 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
               <input aria-label={t("بحث في السجلات", "Search records")} value={search} onChange={event => { setSearch(event.target.value); setPage(1); }}
                 className="w-full rounded-lg border p-3 sm:w-80" placeholder={t("بحث بالرقم، الفحص، المشروع، العميل أو الحالة", "Search number, test, project, client or status")} />
             </div>
-            {recordsError ? <div role="alert" className="rounded-lg bg-red-50 p-4 text-red-800">
+            {recordsLoading ? <p role="status" className="p-5 text-slate-500">{t("جارٍ تحميل السجلات…", "Loading records…")}</p> : recordsError ? <div role="alert" className="rounded-lg bg-red-50 p-4 text-red-800">
               {t("تعذّر تحميل القائمة المجمعة، لكن يمكنك اختيار المشروع وفتح طلباته أو مهامه من الأعلى.", "Could not load the combined list. You can still select a project above and open its requests or tasks.")}
               <p className="mt-2 font-mono text-sm" dir="ltr">{recordsError}</p>
             </div> : !shown.length ? <p className="p-5 text-gray-500">{t("لا توجد سجلات مطابقة.", "No matching records.")}</p> :

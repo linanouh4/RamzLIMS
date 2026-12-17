@@ -6,10 +6,11 @@ import { financeField as field, financeSecondary } from "@/app/finance/finance-u
 
 const bucket = "ramz-finance-attachments";
 
-export default function Attachments({ kind, id, onError }: {
+export default function Attachments({ kind, id, onError, defaultOpen = false }: {
   kind: "expenses" | "invoices";
   id: number;
   onError: (message: string) => void;
+  defaultOpen?: boolean;
 }) {
   const [files, setFiles] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -41,7 +42,7 @@ export default function Attachments({ kind, id, onError }: {
   }
 
   return (
-    <details className="rounded-lg border border-slate-200 p-3" onToggle={event => {
+    <details open={defaultOpen || undefined} className="rounded-lg border border-slate-200 p-3" onToggle={event => {
       if (event.currentTarget.open && files === null && !attachmentMessage) void run(list);
     }}>
       <summary className="cursor-pointer font-medium">المرفقات</summary>
