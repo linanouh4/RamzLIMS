@@ -1,5 +1,6 @@
 "use client";
 
+import { canOpenProjectWorkflows } from "@/lib/projectWorkflowAccess";
 import { canSubmitJeddahFinance } from "@/lib/jeddahTechnicianFinance";
 import { canOpenBranchRequests } from "@/lib/branchRequestPermissions";
 import { useUiText } from "@/lib/uiText";
@@ -85,36 +86,44 @@ const ar = language === "ar";
 const t = (a: string, e: string) => ar ? a : e;
 const permitted = (...items: string[]) => items.includes(role ?? "");
 const groups = [
-  { title: t("العمل", "Workspace"), links: [
-    [ "/my-duties", "☰", t("مهامي الوظيفية", "My job duties"), Boolean(role)],
-    ["/employee-competence", "▤", t("كفاءة الموظف", "Employee competence"), Boolean(role)],
+  { title: t("الرئيسية", "Home"), links: [
     [role === "technician" ? "/technician" : "/dashboard", "⌂", t("لوحة التحكم", "Dashboard"), Boolean(role)],
-    ["/account", "◎", t("إدارة الحساب", "Account settings"), Boolean(role)],
-    ["/clients", "◎", t("العملاء", "Clients"), permitted("admin", "accountant", "branch_manager", "technical_manager", "quality_manager", "reception")],
-    ["/projects", "▤", t("المشاريع", "Projects"), permitted("admin", "accountant", "branch_manager", "technical_manager", "lab_manager", "reception")],
-    ["/contracts", "▧", t("العقود", "Contracts"), permitted("admin", "accountant", "branch_manager", "technical_manager", "quality_manager", "lab_manager", "reception")],
   ] },
-  { title: t("المختبر", "Laboratory"), links: [
-    ["/quality-files", "▧", t("ملفات الجودة", "Quality files"), leadAdmin || permitted("quality_manager", "technical_manager")],
+  { title: role === "technician" ? t("عملي الفني", "My Laboratory Work") : t("العملاء", "Clients"), links: [
+    ["/clients", "◎", t("العملاء", "Clients"), permitted("admin", "accountant", "branch_manager", "technical_manager", "quality_manager", "reception")],
+    ["/quotations", "▧", t("عروض الأسعار", "Quotations"), leadAdmin || permitted("branch_manager", "accountant", "technical_manager", "quality_manager")],
+    ["/contracts", "▧", t("العقود", "Contracts"), permitted("admin", "accountant", "branch_manager", "technical_manager", "quality_manager", "lab_manager", "reception")],
+    ["/external-test-requests", "▧", t("طلبات الاختبارات الخارجية", "External test requests"), canOpenProjectWorkflows(role)],
+    ["/projects", "▤", t("الاختبارات اليومية", "Daily Tests"), permitted("admin", "accountant", "branch_manager", "technical_manager", "lab_manager", "reception")],
+    ["/task-assignment", "✓", t("إسناد ومتابعة المهام", "Assign & track tasks"), canOpenProjectWorkflows(role)],
     ["/samples", "◇", t("العينات", "Samples"), permitted("admin", "branch_manager", "technical_manager", "quality_manager", "lab_manager")],
     ["/tests", "⊞", t("الفحوصات", "Tests"), permitted("admin", "branch_manager", "technical_manager", "lab_manager")],
-    ["/technician/tasks", "✓", t("مهامي", "My tasks"), permitted("technician")],
+    ["/technician/tasks", "✓", t("المهام المسندة إليّ", "My assigned tasks"), permitted("technician")],
     ["/technician/tests", "⊞", t("فحوصاتي", "My tests"), permitted("technician")],
-    ["/drilling-drafts", "▤", t("مسودات جسات التربة", "Soil drilling drafts"), leadAdmin || permitted("technical_manager")],
+  ] },
+  { title: t("النتائج والتقارير", "Results & Reports"), links: [
     ["/task-results", "▥", t("نتائج المهام", "Task results"), permitted("admin", "branch_manager", "technical_manager", "quality_manager", "lab_manager", "technician")],
-    ["/reports", "▤", t("التقارير", "Reports"), permitted("admin", "accountant", "branch_manager", "lab_manager")],
+    ["/drilling-drafts", "▤", t("مسودات جسات التربة", "Soil drilling drafts"), leadAdmin || permitted("technical_manager")],
+    ["/reports", "▤", t("التقارير النهائية", "Final reports"), permitted("admin", "accountant", "branch_manager", "lab_manager")],
+  ] },
+  { title: t("الجودة", "Quality Management"), links: [
+    ["/quality-files", "▧", t("ملفات الجودة", "Quality files"), leadAdmin || permitted("quality_manager", "technical_manager")],
+    ["/employee-competence", "▤", t("كفاءة الموظف", "Employee competence"), Boolean(role)],
   ] },
   { title: t("المالية", "Finance"), links: [
-    ["/finance", "▥", t("الملخّص المالي", "Financial summary"), leadAdmin || permitted("branch_manager", "accountant", "lab_manager")],
+    ["/finance", "▥", t("الملخص المالي", "Financial summary"), leadAdmin || permitted("branch_manager", "accountant", "lab_manager")],
     ["/finance/claims", "▤", t("المطالبات المالية", "Financial claims"), leadAdmin || permitted("branch_manager", "technical_manager", "accountant", "lab_manager", "quality_manager")],
+    ["/branch-requests", "▤", t("طلبات الفروع", "Branch requests"), canOpenBranchRequests(user)],
     ["/finance/technician-entries", "▤", t("عهد وفواتير جدة", "Jeddah advances and invoices"), canSubmitJeddahFinance(user)],
     ["/branch-advances", "↔", t("طلبات صرف العهدة", "Branch advance requests"), permitted("admin", "branch_manager", "accountant", "lab_manager")],
-    ["/quotations", "▧", t("عروض الأسعار", "Quotations"), leadAdmin || permitted("branch_manager", "accountant", "technical_manager", "quality_manager")],
   ] },
-  { title: t("الإدارة", "Administration"), links: [
-    ["/branch-requests", "▤", t("طلبات الفروع", "Branch requests"), canOpenBranchRequests(user)],
+  { title: t("الإدارة والموارد البشرية", "Administration & HR"), links: [
     ["/employees", "◎", t("المستخدمون والموظفون", "Users and employees"), permitted("admin")],
     ["/job-offers", "+", t("العروض الوظيفية", "Job offers"), permitted("admin")],
+  ] },
+  { title: t("حسابي", "My Account"), links: [
+    ["/account", "◎", t("إدارة الحساب", "Account settings"), Boolean(role)],
+    ["/my-duties", "☰", t("مهامي الوظيفية", "My job duties"), Boolean(role)],
   ] },
 ].map(group => ({ ...group, links: group.links.filter(link => link[3]) })).filter(group => group.links.length);
 
