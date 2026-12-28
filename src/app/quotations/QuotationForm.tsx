@@ -2,11 +2,12 @@
 import BackButton from "@/components/BackButton";
 import { useUiText } from "@/lib/uiText";
 import { QuotationHeader } from "./QuotationPaper";
+import { quotationLineAmount, quotationAmounts, defaultCustomerResponsibilities, defaultQuotationConditions, type VatMode } from "./quotationPricing";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
-import { canEditOwnBranch, editableBranch } from "@/lib/branchManagerEdits";
+import { canEditQuotationOwnBranch, editableBranch } from "@/lib/branchManagerEdits";
 import { getSavedUser } from "@/lib/auth";
 import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference";
 import { supabase } from "@/lib/supabase";
@@ -41,7 +42,7 @@ const money = new Intl.NumberFormat("ar-SA", {
 });
 
 function lineAmount(line: Line) {
-  return Math.round(Number(line.quantity) * Number(line.unit_price) * 100) / 100;
+  return quotationLineAmount(line.quantity, line.unit_price);
 }
 
 function today() {
@@ -85,6 +86,9 @@ export type SavedQuote = {
   approved_at: string | null;
   approval_signature: string | null;
   approval_company_stamp: string | null;
+  vat_mode?: VatMode | null;
+  customer_responsibilities?: string | null;
+  quotation_conditions?: string | null;
   quotation_items: SavedLine[];
 };
 
@@ -96,8 +100,8 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
   const approved = quote?.status === "Approved";
   const admin = role === "admin" && Number(user?.id) === 1;
   const canWriteDraft = admin || role === "branch_manager" || role === "accountant" || role === "technical_manager";
-  const canCreate = approved ? admin || canEditOwnBranch(user, quote?.branch_id)
-    : canWriteDraft && (!quote || editableBranch(user) === null || canEditOwnBranch(user, quote.branch_id));
+  const canCreate = approved ? admin || canEditQuotationOwnBranch(user, quote?.branch_id)
+    : canWriteDraft && (!quote || editableBranch(user) === null || canEditQuotationOwnBranch(user, quote.branch_id));
 
   const [lines, setLines] = useState<Line[]>(() => quote
     ? quote.quotation_items.map((item, index) => ({
@@ -143,6 +147,21 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
       });
     return () => { active = false; };
   }, [needsNumberingClient]);
+  const [vatMode, setVatMode] = useState<VatMode | "">(
+    quote ? quote.vat_mode ?? "" : "exclusive"
+  );
+  const [responsibilities, setResponsibilities] = useState(
+    quote?.customer_responsibilities ?? defaultCustomerResponsibilities
+  );
+  const [conditions, setConditions] = useState(
+    quote?.quotation_conditions ?? defaultQuotationConditions
+  );
+
+  const amounts = quotationAmounts(
+    lines.reduce((sum, line) => sum + lineAmount(line), 0),
+    vatMode
+  );
+
   const nextKey = useRef(lines.length + 1);
   const savingNow = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -193,12 +212,15 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
     setSaving(true);
     setError("");
     try {
-      const saveFunction = quote && canEditOwnBranch(user, quote.branch_id) ? "branch_manager_edit_quotation"
+      const saveFunction = quote && canEditQuotationOwnBranch(user, quote.branch_id) ? "branch_manager_edit_quotation"
         : approved ? "admin_edit_approved_quotation"
           : quote ? "update_quotation_draft" : "create_quotation_draft";
       const { data, error: saveError } = await supabase.rpc(saveFunction, {
         p_header: {
           ...header,
+          vat_mode: vatMode || null,
+          customer_responsibilities: responsibilities,
+          quotation_conditions: conditions,
           client_id: quote?.client_id ?? numberingClient?.id ?? null,
           project_id: quote?.project_id ?? null,
           ...(selectedBranch ? { branch_id: selectedBranch.id } : {}),
@@ -311,12 +333,12 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
                         onChange={e => changeLine(line.key, "unit", e.target.value)} />
                     </label>
                     <label>{ui("الكمية *")}
-                      <input required type="number" min="0" step="any" className={inputClass}
+                      <input required type="number" min="0" step="0.001" className={inputClass}
                         value={line.quantity}
                         onChange={e => changeLine(line.key, "quantity", e.target.value)} />
                     </label>
                     <label>{ui("سعر الوحدة بالريال *")}
-                      <input required type="number" min="0" step="0.01" className={inputClass}
+                      <input required type="number" min="0" step="0.001" className={inputClass}
                         value={line.unit_price}
                         onChange={e => changeLine(line.key, "unit_price", e.target.value)} />
                     </label>
@@ -359,9 +381,54 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
                 }}>
                 {ui("إضافة بند")}
               </button>
-              <p className="mt-5 text-lg font-bold">
-                {ui("إجمالي العرض")} {money.format(lines.reduce((sum, line) => sum + lineAmount(line), 0))}
-              </p>
+              <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50 p-5">
+                <label className="font-bold">
+                  {ui("طريقة احتساب ضريبة القيمة المضافة")}
+                  <select
+                    className={inputClass}
+                    value={vatMode}
+                    onChange={e => setVatMode(e.target.value as VatMode | "")}
+                  >
+                    {quote && !quote.vat_mode && (
+                      <option value="">عرض سابق - بدون تغيير الضريبة</option>
+                    )}
+                    <option value="inclusive">السعر شامل الضريبة 15%</option>
+                    <option value="exclusive">السعر غير شامل الضريبة 15%</option>
+                  </select>
+                </label>
+
+                <div className="mt-4 space-y-2">
+                  <p>الإجمالي قبل الضريبة: {money.format(amounts.subtotal)}</p>
+                  {vatMode && <p>ضريبة القيمة المضافة (15%): {money.format(amounts.vat)}</p>}
+                  <p className="border-t pt-3 text-xl font-bold text-blue-900">
+                    الإجمالي النهائي: {money.format(amounts.total)}
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section className="rounded-xl bg-white p-5 shadow">
+              <h2 className="mb-4 text-lg font-bold">الشروط والملاحظات</h2>
+              <label className="block font-semibold">
+                مسؤوليات العميل
+                <textarea
+                  className={inputClass}
+                  rows={4}
+                  maxLength={10000}
+                  value={responsibilities}
+                  onChange={e => setResponsibilities(e.target.value)}
+                />
+              </label>
+              <label className="mt-4 block font-semibold">
+                شروط وملاحظات عرض السعر
+                <textarea
+                  className={inputClass}
+                  rows={8}
+                  maxLength={10000}
+                  value={conditions}
+                  onChange={e => setConditions(e.target.value)}
+                />
+              </label>
             </section>
 
             {error && <p dir="auto" role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{ui(error)}</p>}

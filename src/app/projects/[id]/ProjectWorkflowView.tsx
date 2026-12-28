@@ -145,6 +145,7 @@ export default function ProjectWorkflowView({ mode = "project" }: { mode?: "proj
         username: string;
         full_name: string;
         role: string;
+        branch_id?: number | null;
         signature?: string | null;
       }
     | null;
@@ -168,7 +169,8 @@ export default function ProjectWorkflowView({ mode = "project" }: { mode?: "proj
     userPermissions?.assignTask === true;
 
   const isLabManager = Number(currentUser?.id) === 1 && currentUser?.role === "admin";
-  const canRegisterPayment = isLabManager || userRole === "accountant" || userRole === "branch_manager";
+  const isQurayyatTechnicalManager = userRole === "technical_manager" && Number(currentUser?.branch_id) === 1;
+  const canRegisterPayment = isLabManager || userRole === "accountant" || userRole === "branch_manager" || isQurayyatTechnicalManager;
 
   // =========================
   // EXTERNAL TEST REQUEST
@@ -1040,8 +1042,8 @@ async function loadProject() {
 
     let query = supabase.from("projects").select("*").eq("id", Number(id));
     if (mode !== "project") {
-      const scope = await loadProjectWorkflowScope();
-      if (scope.role !== "admin") query = query.eq("branch_id", scope.branch_id);
+      const scope = await loadProjectWorkflowScope(mode);
+      if (scope.role !== "admin" && !scope.centralAccountant) query = query.eq("branch_id", scope.branch_id);
     }
     const { data: projectData, error: projectError } = await query.maybeSingle();
 
@@ -1327,7 +1329,7 @@ async function loadProject() {
   }
 
   async function registerExternalPayment(payment: ExternalPayment, paid: boolean, directPaid: number, paymentDate: string | null) {
-    if (!canRegisterPayment || collecting) return;
+    if (!canRegisterPayment || collecting || (isQurayyatTechnicalManager && (!paid || Number(payment.branch_id) !== 1))) return;
     if (!paid && !window.confirm(ui("إلغاء التحصيل المسجّل من طلب الفحص وإعادة حساب المديونية؟"))) return;
     setCollecting(true);
     try {
@@ -1945,12 +1947,12 @@ async function loadProject() {
                             const directPaid = directPayments[payment.request_id] ?? 0;
                             return <div key={payment.request_id} className="space-y-2">
                               <p>{ui("حالة الدفع")} <strong>{ui(externalPaymentLabels[payment.payment_status])}</strong></p>
-                              {canRegisterPayment && <div className="flex flex-wrap gap-2">
+                              {canRegisterPayment && (!isQurayyatTechnicalManager || Number(payment.branch_id) === 1) && <div className="flex flex-wrap gap-2">
                                 {Number(payment.remaining_sar ?? 0) > 0 && request.status !== "Rejected" && (
                                   <button type="button" disabled={collecting} className="rounded border bg-white px-3 py-2"
-                                    onClick={() => setExternalCollection({ payment, directPaid })}>{ui("تسجيل كمدفوع")}</button>
+                                    onClick={() => setExternalCollection({ payment, directPaid })}>{ui(isQurayyatTechnicalManager ? "تم التحصيل" : "تسجيل كمدفوع")}</button>
                                 )}
-                                {directPaid > 0 && <button type="button" disabled={collecting} className="rounded border bg-white px-3 py-2"
+                                {directPaid > 0 && !isQurayyatTechnicalManager && <button type="button" disabled={collecting} className="rounded border bg-white px-3 py-2"
                                   onClick={() => void registerExternalPayment(payment, false, directPaid, null)}>
                                   {ui("إلغاء التحصيل المباشر")}
                                 </button>}

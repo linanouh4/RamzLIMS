@@ -27,6 +27,7 @@ type Props = {
   onSaved: () => void;
   client?: Client | null;
   branchId?: number | null;
+  editBranchId?: number;
 };
 
 export default function AddClientModal({
@@ -35,6 +36,7 @@ export default function AddClientModal({
   onSaved,
   client,
   branchId,
+  editBranchId,
 }: Props) {
   const { language } = useLanguage();
   const tr = (ar: string, en: string) => language === "ar" ? ar : en;
@@ -124,7 +126,7 @@ export default function AddClientModal({
          *
          * ولا نغير id.
          */
-        const result = await supabase
+        let query = supabase
           .from("clients")
           .update({
             client_name: clientName.trim(),
@@ -138,7 +140,13 @@ export default function AddClientModal({
             contact_person: contactPerson.trim(),
             company_type: companyType.trim(),
           })
-          .eq("id", client.id).select("id").single();
+          .eq("id", client.id);
+
+        if (editBranchId !== undefined) {
+          query = query.eq("branch_id", editBranchId);
+        }
+
+        const result = await query.select("id").single();
 
         error = result.error;
       } else {

@@ -41,7 +41,8 @@ export default function ClientsPage() {
   const currentRole = currentUser?.role?.trim().toLowerCase();
   const accountBranchId = currentUser?.branch_id ?? null;
   const newClientBranchId = currentRole === "admin" ? viewBranchId ?? accountBranchId : accountBranchId;
-  const canEdit = Boolean(currentRole) && currentRole !== "quality_manager" && currentRole !== "technical_manager";
+  const isQurayyatTechnicalManager = currentRole === "technical_manager" && accountBranchId === 1;
+  const canEdit = Boolean(currentRole) && currentRole !== "quality_manager" && (currentRole !== "technical_manager" || isQurayyatTechnicalManager);
   const canDelete = editableBranch(currentUser) === null && Boolean(currentRole) && currentRole !== "quality_manager" && currentRole !== "technical_manager";
 
   useEffect(() => {
@@ -266,7 +267,7 @@ export default function ClientsPage() {
       return;
     }
 
-    if (currentRole === "technical_manager") {
+    if (currentRole === "technical_manager" && (!isQurayyatTechnicalManager || Number(client.branch_id) !== 1)) {
       alert(tr("المدير الفني غير مخوّل بتعديل العملاء.", "The technical manager cannot edit clients."));
       return;
     }
@@ -644,7 +645,7 @@ export default function ClientsPage() {
                               {language === "ar" ? "فتح" : "Open"}
                             </button>
 
-                            {canEdit && (
+                            {canEdit && (!isQurayyatTechnicalManager || Number(client.branch_id) === 1) && (
                             <button
                               onClick={() =>
                                 editClient(
@@ -692,6 +693,7 @@ export default function ClientsPage() {
           open={openModal}
           client={selectedClient}
           branchId={newClientBranchId}
+          editBranchId={isQurayyatTechnicalManager ? 1 : undefined}
           onClose={() => {
             setOpenModal(false);
             setSelectedClient(null);

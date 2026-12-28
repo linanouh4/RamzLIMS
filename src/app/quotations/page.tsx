@@ -1,9 +1,10 @@
 "use client";
 
-import { canEditOwnBranch, editableBranch } from "@/lib/branchManagerEdits";
+import { canEditQuotationOwnBranch, editableBranch } from "@/lib/branchManagerEdits";
 import { getPreferredBranch } from "@/lib/branchPreference";
 import BackButton from "@/components/BackButton";
 import ExcelDownload from "@/components/ExcelDownload";
+import { quotationAmounts } from "./quotationPricing";
 import { useLanguage } from "@/components/LanguageProvider";
 import { allExcelRows, excelBranchName, excelDay, excelNumber, excelRiyadhTime, excelRowsForIds } from "@/lib/excelExport";
 import { useUiText } from "@/lib/uiText";
@@ -27,7 +28,7 @@ type Quote = {
 
 function quotationsQuery(user: ReturnType<typeof getSavedUser>) {
   const query = supabase.from("quotations")
-    .select("id,draft_version,quote_no,quote_date,customer_name,subject,status,branch_id,contact_person,mobile,email,project_name,city,region,approved_at")
+    .select("id,draft_version,quote_no,quote_date,customer_name,subject,status,branch_id,contact_person,mobile,email,project_name,city,region,approved_at,vat_mode")
     .order("quote_date", { ascending: false }).order("id", { ascending: false });
 
   const qualityBranch = getQualityBranchView(user);
@@ -134,14 +135,38 @@ function QuotationList() {
         l("الموضوع", "Subject"), l("الحالة", "Status"), l("الفرع", "Branch"),
         l("المشروع", "Project"), l("المدينة", "City"), l("المنطقة", "Region"),
         l("جهة الاتصال", "Contact"), l("الجوال", "Mobile"), l("البريد", "Email"),
-        l("إجمالي البنود (ر.س)", "Line subtotal (SAR)"), l("تاريخ الاعتماد", "Approved in Riyadh")],
+        l("إجمالي البنود (ر.س)", "Line subtotal (SAR)"), l("تاريخ الاعتماد", "Approved in Riyadh"),
+        l("طريقة الضريبة", "VAT mode"),
+        l("المبلغ قبل الضريبة", "Subtotal before VAT"),
+        l("الضريبة", "VAT amount")],
       rows: quoteRows.map(row => [String(row.quote_no), excelDay(row.quote_date), row.customer_name,
         row.subject, row.status === "Approved" ? l("معتمد", "Approved")
           : row.status === "Draft" ? l("مسودة", "Draft") : row.status,
         branchName(row.branch_id), row.project_name, row.city, row.region, row.contact_person,
         row.mobile == null ? null : String(row.mobile), row.email,
-        lineTotals.has(String(row.id)) ? (lineTotals.get(String(row.id)) ?? 0) / 100 : null,
-        excelRiyadhTime(row.approved_at)]),
+        lineTotals.has(String(row.id))
+          ? quotationAmounts(
+              (lineTotals.get(String(row.id)) ?? 0) / 100,
+              row.vat_mode === "inclusive" ? "inclusive" :
+              row.vat_mode === "exclusive" ? "exclusive" : null
+            ).total
+          : null,
+        excelRiyadhTime(row.approved_at),
+        row.vat_mode === "inclusive"
+          ? l("شامل الضريبة", "VAT inclusive")
+          : row.vat_mode === "exclusive"
+            ? l("غير شامل الضريبة", "VAT exclusive")
+            : l("غير محدد", "Unspecified"),
+        row.vat_mode && lineTotals.has(String(row.id))
+          ? quotationAmounts(
+              (lineTotals.get(String(row.id)) ?? 0) / 100,
+              row.vat_mode === "inclusive" ? "inclusive" : "exclusive"
+            ).subtotal : null,
+        row.vat_mode && lineTotals.has(String(row.id))
+          ? quotationAmounts(
+              (lineTotals.get(String(row.id)) ?? 0) / 100,
+              row.vat_mode === "inclusive" ? "inclusive" : "exclusive"
+            ).vat : null]),
     }, {
       name: l("بنود عروض الأسعار", "Quotation lines"),
       headers: [l("رقم العرض", "Quote number"), l("رقم البند", "Line number"), l("الاختبار", "Test"),
@@ -210,7 +235,7 @@ function QuotationList() {
                       <div className="flex flex-wrap gap-3 text-blue-800">
                         <Link href={"/quotations/" + quote.id}>{ui("عرض")}</Link>
                         <Link href={"/quotations/" + quote.id + "?action=print"}>{ui("طباعة")}</Link>
-                        {(canDelete || (quote.status === "Approved" && canEditOwnBranch(actor, quote.branch_id))
+                        {(canDelete || (quote.status === "Approved" && canEditQuotationOwnBranch(actor, quote.branch_id))
                           || (quote.status === "Draft" && actor?.role !== "quality_manager")) && (
                           <Link href={"/quotations/" + quote.id + "?action=edit"}>{ui("تعديل")}</Link>
                         )}

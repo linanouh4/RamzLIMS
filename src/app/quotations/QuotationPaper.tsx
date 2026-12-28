@@ -1,5 +1,6 @@
 import { saudiRiyalsInWords } from "./saudiRiyalsInWords";
 import type { SavedQuote } from "./QuotationForm";
+import { quotationAmounts, defaultCustomerResponsibilities, defaultQuotationConditions } from "./quotationPricing";
 import { companyBankAccounts } from "@/lib/companyBankAccounts";
 
 const khobarBranchId = 3;
@@ -53,11 +54,23 @@ function printImageUrl(value: string | null | undefined) {
 }
 
 export default function QuotationPaper({ quote, total }: { quote: SavedQuote; total: number }) {
-  const totalInWords = saudiRiyalsInWords(total);
+  const amounts = quotationAmounts(total, quote.vat_mode);
+  const totalInWords = saudiRiyalsInWords(amounts.total);
   const bank = Number(quote.branch_id) === khobarBranchId ? companyBankAccounts.bilad : companyBankAccounts.rajhi;
   const approved = quote.status === "Approved" && quote.approved_by != null;
   const signedBySaleh = approved && Number(quote.approved_by) === 4;
   const rows = quote.quotation_items;
+  const branch = Number(quote.branch_id);
+  const currentFormat = quote.vat_mode != null || quote.quotation_conditions != null;
+  const certificates = currentFormat ? [
+    ...(branch === 1 && rows.length > 0 &&
+        rows.every(item => item.saac_scope_status === "ضمن نطاق الاعتماد")
+      ? [{ src: "/quotation-assets/saac-qurayyat.webp", title: "شهادة اعتماد SAAC - القريات" }] : []),
+    ...(branch === 3
+      ? [{ src: "/quotation-assets/saso-khobar.webp", title: "ترخيص مختبر خاص SASO - الخبر" }] : []),
+    ...(branch === 1 || branch === 3
+      ? [{ src: "/quotation-assets/iso-9001.webp", title: "شهادة نظام إدارة الجودة ISO 9001:2015" }] : []),
+  ] : [];
   const signature = approved ? printImageUrl(quote.approval_signature) : null;
   const seal = approved ? printImageUrl(quote.approval_company_stamp) : null;
   return (
@@ -241,24 +254,49 @@ export default function QuotationPaper({ quote, total }: { quote: SavedQuote; to
           {rows.map(item => (
             <tr key={item.line_no}>
               <td>{item.line_no}</td><td>{item.test_name}</td><td>{item.unit}</td>
-              <td>{item.quantity}</td><td>{price.format(item.unit_price)}</td>
+              <td>{item.quantity}</td><td>{new Intl.NumberFormat("ar-SA", { minimumFractionDigits: 2, maximumFractionDigits: 3 }).format(item.unit_price)}</td>
               <td>{price.format(item.line_total)}</td><td className="whitespace-pre-line">{item.method_or_notes || "—"}</td>
               <td>{item.saac_scope_status || "لم تُحدّد"}</td>
             </tr>
           ))}
-          <tr className="qf-total qf-total-amount"><th colSpan={5}>الإجمالي (ريال سعودي)</th><td colSpan={3}>{price.format(total)}</td></tr>
+          {quote.vat_mode && <>
+            <tr className="qf-total">
+              <th colSpan={5}>
+                {quote.vat_mode === "inclusive" ? "أسعار البنود شاملة الضريبة" : "أسعار البنود غير شاملة الضريبة"}
+              </th>
+              <td colSpan={3}>{price.format(total)}</td>
+            </tr>
+            <tr className="qf-total">
+              <th colSpan={5}>الإجمالي قبل الضريبة</th>
+              <td colSpan={3}>{price.format(amounts.subtotal)}</td>
+            </tr>
+            <tr className="qf-total">
+              <th colSpan={5}>ضريبة القيمة المضافة (15%)</th>
+              <td colSpan={3}>{price.format(amounts.vat)}</td>
+            </tr>
+          </>}
+          <tr className="qf-total qf-total-amount">
+            <th colSpan={5}>{quote.vat_mode ? "الإجمالي شامل الضريبة (ريال سعودي)" : "الإجمالي (ريال سعودي)"}</th>
+            <td colSpan={3}>{price.format(amounts.total)}</td>
+          </tr>
           {totalInWords && <tr className="qf-total"><th colSpan={2}>الإجمالي كتابةً</th><td colSpan={6} dir="rtl">{totalInWords}</td></tr>}
         </tbody>
       </table>
 
-      <h2>مسؤوليات العميل</h2>
-      <p>توفير المخططات الهندسية للمباني والقرار المساحي إذا أمكن من طرفكم وتحديد مواقعها.</p>
-      <p>توفير مساعد أو عامل أثناء الاختبار، مع إبلاغنا بموعد الاختبار قبل 24 ساعة.</p>
-      <h2>بعض الشروط</h2>
-      <p>مدة صلاحية هذا العرض خلال شهر من تاريخه.</p>
-      <p>في حالة موافقتكم على هذا العرض يرجى التكرم بتزويدنا بأمر شراء من شركتكم الموقرة.</p>
-      <p>تحتفظ شركة رمز الإمارات بحقها في الاحتفاظ بالتقارير أو إيقاف تقديم الخدمات إذا تأخر العميل في سداد الفواتير المستحقة خلال فترة السداد المتفق عليها في البند التالي.</p>
-      <p>يجب تسديد 100% من الفاتورة في غضون 10 أيام كحد أقصى من تاريخ إصدار الفاتورة، ومبلغ تأمين عند البدء في تنفيذ الأعمال بنسبة 50% من قيمة الفاتورة.</p>
+      {(quote.customer_responsibilities ?? defaultCustomerResponsibilities).trim() && <>
+        <h2>مسؤوليات العميل</h2>
+        <div className="whitespace-pre-line break-words">
+          {quote.customer_responsibilities ?? defaultCustomerResponsibilities}
+        </div>
+      </>}
+
+      {(quote.quotation_conditions ?? defaultQuotationConditions).trim() && <>
+        <h2>الشروط والملاحظات</h2>
+        <div className="whitespace-pre-line break-words">
+          {quote.quotation_conditions ?? defaultQuotationConditions}
+        </div>
+      </>}
+
       <div className="qf-closing">
         <div className="qf-payment-details">
           <p>حساب المختبر البنكي ({bank.name}) للتحويل المالي عليه:</p>
@@ -287,6 +325,51 @@ export default function QuotationPaper({ quote, total }: { quote: SavedQuote; to
       </div>
         </td></tr></tbody>
 </table>
+      {certificates.length > 0 && (
+        <section style={{
+          marginTop: "5mm",
+          paddingTop: "3mm",
+          borderTop: "1px solid #14324e",
+          breakInside: "avoid"
+        }}>
+          <h2 style={{ textAlign: "center" }}>
+            التراخيص والاعتمادات | Licenses & Certifications
+          </h2>
+          <div style={{
+            display: "flex",
+            justifyContent: "center",
+            flexWrap: "wrap",
+            alignItems: "start",
+            gap: "4mm"
+          }}>
+            {certificates.map(certificate => (
+              <figure key={certificate.src} style={{
+                width: "55mm",
+                maxWidth: "100%",
+                margin: 0,
+                textAlign: "center",
+                breakInside: "avoid"
+              }}>
+                <img
+                  src={certificate.src}
+                  alt={certificate.title}
+                  style={{
+                    width: "100%",
+                    height: "55mm",
+                    objectFit: "contain"
+                  }}
+                />
+                <figcaption style={{ fontSize: "8pt" }}>
+                  {certificate.title}
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+          <p style={{ textAlign: "center", fontSize: "8pt" }}>
+            تخضع التراخيص والاعتمادات لنطاق كل شهادة والفرع المحدد فيها.
+          </p>
+        </section>
+      )}
       <div className="qf-page-end">
       <footer className="qf-contact" dir="rtl">
         <style>{`

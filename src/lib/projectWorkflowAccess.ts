@@ -16,7 +16,7 @@ export function workflowPath(mode: ProjectWorkflowMode) {
   return mode === "external" ? "/external-test-requests" : "/task-assignment";
 }
 
-export async function loadProjectWorkflowScope() {
+export async function loadProjectWorkflowScope(mode?: ProjectWorkflowMode) {
   const session = await supabase.auth.getUser();
   if (session.error || !session.data.user) throw new Error("Missing session");
   const { data, error } = await supabase.from("users").select("id,role,branch_id,auth_user_id")
@@ -28,9 +28,10 @@ export async function loadProjectWorkflowScope() {
     branch_id: data.branch_id == null ? null : Number(data.branch_id),
   };
   if (!canOpenProjectWorkflows(current.role)) throw new Error("Project access denied");
-  if (current.role !== "admin" && (!current.branch_id || !Number.isSafeInteger(current.branch_id))) {
+  const centralAccountant = mode === "external" && current.role === "accountant";
+  if (current.role !== "admin" && !centralAccountant && (!current.branch_id || !Number.isSafeInteger(current.branch_id))) {
     throw new Error("Missing branch");
   }
-  const listBranch = current.role === "admin" ? Number(getPreferredBranch(current)) || null : current.branch_id;
-  return { ...current, listBranch };
+  const listBranch = centralAccountant ? null : current.role === "admin" ? Number(getPreferredBranch(current)) || null : current.branch_id;
+  return { ...current, listBranch, centralAccountant };
 }

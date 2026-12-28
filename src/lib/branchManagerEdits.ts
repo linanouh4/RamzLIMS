@@ -10,3 +10,15 @@ export function canEditOwnBranch(user: BranchUser, branchId: number | null | und
   const branch = editableBranch(user);
   return branch !== null && branch === Number(branchId);
 }
+
+export function canEditQuotationOwnBranch(
+  user: BranchUser,
+  branchId: number | null | undefined
+) {
+  return canEditOwnBranch(user, branchId) ||
+    (
+      user?.role?.trim().toLowerCase() === "technical_manager" &&
+      Number(user?.branch_id) === 1 &&
+      Number(branchId) === 1
+    );
+}

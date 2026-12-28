@@ -57,6 +57,9 @@ const kinds: Record<string, [string, string]> = {
   advance_accounted: ["تمت مراجعة طلب العهدة من المحاسب", "Advance reviewed by accounting"],
   advance_approved: ["تم اعتماد طلب العهدة", "Branch advance approved"],
   branch_expenses: ["مصروف جديد", "New branch expense"],
+  branch_bank_expenses: ["مصروف بنكي جديد", "New bank expense"],
+  qurayyat_custody: ["حركة جديدة في عهد القريات", "New Qurayyat custody transaction"],
+  external_test_direct_payments: ["تم تحصيل طلب فحص خارجي", "External test payment collected"],
   customer_invoices: ["فاتورة جديدة", "New invoice"],
   customer_invoice_payments: ["دفعة فاتورة جديدة", "New invoice payment"],
 };

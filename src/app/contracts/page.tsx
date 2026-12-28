@@ -258,10 +258,10 @@ export default function ContractsPage() {
 
     setContracts((data || []) as Contract[]);
 
-    await loadContractSignings(qualityBranch === null ? undefined : (data ?? []).map(row => row.id));
+    await loadContractSignings(user.role.trim().toLowerCase() === "accountant" || qualityBranch !== null ? (data ?? []).map(row => row.id) : undefined, user.role.trim().toLowerCase() === "accountant");
   }
 
-  async function loadContractSignings(contractIds?: number[]) {
+  async function loadContractSignings(contractIds?: number[], accountant = false) {
     if (contractIds?.length === 0) {
       setSignings({});
       return;
@@ -285,7 +285,12 @@ export default function ContractsPage() {
         finalized_at
       `);
     if (contractIds) query = query.in("contract_id", contractIds);
-    const { data, error: signingError } = await query;
+    const { data, error: signingError } = accountant
+      ? await supabase.rpc("accountant_contract_signing_details", {
+          p_contract_ids: contractIds ?? [],
+          p_for_print: false,
+        })
+      : await query;
 
     if (signingError) {
       throw signingError;
@@ -848,11 +853,27 @@ async function printContract(contract: Contract) {
 
   try {
     const client = getClient(contract);
-    const { data: signing, error: printSigningError } = await supabase
-      .from("contract_signing")
-      .select("*")
-      .eq("contract_id", contract.id)
-      .maybeSingle();
+    const accountantPrint = currentUser?.role?.trim().toLowerCase() === "accountant";
+
+    const { data: printData, error: printSigningError } = accountantPrint
+      ? await supabase.rpc("accountant_contract_signing_details", {
+          p_contract_ids: [contract.id],
+          p_for_print: true,
+        })
+      : await supabase
+          .from("contract_signing")
+          .select("*")
+          .eq("contract_id", contract.id)
+          .maybeSingle();
+
+    if (accountantPrint && !printSigningError &&
+        (!Array.isArray(printData) || printData.length > 1)) {
+      throw new Error("Could not load contract signing details.");
+    }
+
+    const signing = accountantPrint
+      ? printData?.[0] ?? null
+      : printData;
 
     if (printSigningError) throw printSigningError;
     if (!signing && signings[contract.id]?.status === "Finalized") {

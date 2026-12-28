@@ -90,10 +90,10 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
       let stage = "AUTH";
       let projectsReady = false;
       try {
-        const scope = await loadProjectWorkflowScope();
+        const scope = await loadProjectWorkflowScope(mode);
         if (!active) return;
         setCanCreate(external
-          ? scope.role === "technical_manager" || hasPermission(scope.role, "createContract")
+          ? scope.role !== "accountant" && (scope.role === "technical_manager" || hasPermission(scope.role, "createContract"))
           : hasPermission(scope.role, "assignTask"));
         stage = "PROJECTS";
         let query = supabase.from("projects").select("*").order("id", { ascending: false });
@@ -109,7 +109,7 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
         try {
           clients = await excelRowsForIds<{ id: number; client_name: string | null; client_number: string | number | null }>(clientIds, (ids, from, to) => {
             let clientQuery = supabase.from("clients").select("id,client_name,client_number").in("id", ids).order("id");
-            if (scope.role !== "admin") clientQuery = clientQuery.eq("branch_id", scope.branch_id);
+            if (scope.role !== "admin" && !scope.centralAccountant) clientQuery = clientQuery.eq("branch_id", scope.branch_id);
             return clientQuery.range(from, to);
           });
         } catch (failure) {
