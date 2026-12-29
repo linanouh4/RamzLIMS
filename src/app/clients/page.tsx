@@ -2,6 +2,7 @@
 
 import { getPreferredBranch } from "@/lib/branchPreference";
 import { editableBranch, hasSalehKhobarAccess } from "@/lib/branchManagerEdits";
+import RenameKhobarClientButton from "@/components/RenameKhobarClientButton";
 import BackButton from "@/components/BackButton";
 import ExcelDownload from "@/components/ExcelDownload";
 import { excelBranchName, excelRiyadhTime } from "@/lib/excelExport";
@@ -664,6 +665,10 @@ export default function ClientsPage() {
                             >
                               {language === "ar" ? "فتح" : "Open"}
                             </button>
+
+                            {saleh && Number(client.branch_id) === 3 && (
+                              <RenameKhobarClientButton clientId={Number(client.id)} clientName={String(client.client_name)} onSaved={loadClients} />
+                            )}
 
                             {canEdit && (!isQurayyatTechnicalManager || Number(client.branch_id) === 1) && (
                             <button

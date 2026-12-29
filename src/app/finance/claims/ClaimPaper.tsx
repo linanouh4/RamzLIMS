@@ -1,7 +1,9 @@
 import { money } from "../finance-ui";
 import { claimApproval, type ClaimDocument } from "./claim-data";
 import ClaimHeader from "./ClaimHeader";
+
 import { saudiRiyalsInWords } from "../../quotations/saudiRiyalsInWords";
+const lineMoney = new Intl.NumberFormat("ar-SA", { style: "currency", currency: "SAR", minimumFractionDigits: 2, maximumFractionDigits: 4 });
 
 export default function ClaimPaper({ claim, branch, preview = false }: {
   claim: ClaimDocument;
@@ -57,7 +59,7 @@ export default function ClaimPaper({ claim, branch, preview = false }: {
             <td>{index + 1}</td><td className="whitespace-pre-wrap break-words">{item.description}</td>
             <td className="break-all"><bdi>{item.permit_number || "—"}</bdi></td><td>{item.district || "—"}</td>
             <td><bdi>{item.test_date || "—"}</bdi></td><td className="break-all"><bdi>{item.report_number || "—"}</bdi></td>
-            <td>{item.points ?? "—"}</td><td className="text-end">{money.format(item.amount)}</td>
+            <td>{item.points ?? "—"}</td><td className="text-end">{lineMoney.format(item.amount)}</td>
           </tr>)}
         </tbody>
       </table>

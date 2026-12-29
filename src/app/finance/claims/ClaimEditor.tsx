@@ -240,7 +240,7 @@ export default function ClaimEditor({ initial, initialBranch, fixedBranch, branc
             <input type={type} className={field} required={key === "description" || key === "amount"}
               maxLength={length || undefined} min={type === "number" ? 0 : undefined}
               max={key === "amount" ? 999999999.99 : key === "points" ? 9999999 : undefined}
-              step={key === "amount" ? "0.01" : undefined} value={line[key]}
+              step={key === "amount" ? "0.0001" : undefined} value={line[key]}
               onChange={event => setLines(current => current.map(item => item.key === line.key
                 ? { ...item, [key]: event.target.value } : item))} />
           </label>)}
@@ -262,7 +262,10 @@ export default function ClaimEditor({ initial, initialBranch, fixedBranch, branc
           <dt>الضريبة</dt><dd>{money.format(totals.vat)}</dd>
           <dt className="font-bold">الإجمالي شامل الضريبة</dt><dd className="font-bold">{money.format(totals.total)}</dd>
         </dl>
-        <label className="sm:col-span-2">الإجمالي كتابةً<textarea className={field} name="total_in_words" rows={2} readOnly value={totalInWords ?? ""} /></label>
+        <div className="sm:col-span-2 rounded border bg-slate-50 p-3" aria-live="polite">
+          <p className="font-semibold">الإجمالي كتابةً (تلقائي)</p>
+          <p className="mt-1 break-words">{totalInWords || "—"}</p>
+        </div>
         <label>شروط إضافية<textarea className={field} name="terms" maxLength={2000} rows={3} defaultValue={initial?.terms ?? defaultTerms} /></label>
         <div>
           <label>الحساب البنكي للتحويل
