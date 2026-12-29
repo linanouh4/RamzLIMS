@@ -1,4 +1,10 @@
-type BranchUser = { role?: string | null; branch_id?: number | null } | null | undefined;
+type BranchUser = { id?: number | string | null; role?: string | null; branch_id?: number | null } | null | undefined;
+
+export function hasSalehKhobarAccess(user: BranchUser) {
+  return Number(user?.id) === 4 &&
+    user?.role?.trim().toLowerCase() === "technical_manager" &&
+    Number(user?.branch_id) === 1;
+}
 
 export function editableBranch(user: BranchUser) {
   const branch = Number(user?.branch_id);
@@ -16,6 +22,7 @@ export function canEditQuotationOwnBranch(
   branchId: number | null | undefined
 ) {
   return canEditOwnBranch(user, branchId) ||
+    (hasSalehKhobarAccess(user) && Number(branchId) === 3) ||
     (
       user?.role?.trim().toLowerCase() === "technical_manager" &&
       Number(user?.branch_id) === 1 &&

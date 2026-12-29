@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
-import { canEditQuotationOwnBranch, editableBranch } from "@/lib/branchManagerEdits";
+import { canEditQuotationOwnBranch, editableBranch, hasSalehKhobarAccess } from "@/lib/branchManagerEdits";
 import { getSavedUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import DraftForm, { type SavedQuote } from "../QuotationForm";
@@ -116,7 +116,7 @@ async function printQuotation() {
 
     printStyle.textContent = `
       @media print {
-        .qf-paper { page: ramzQuotation; }
+        .qf-quotation-document { page: ramzQuotation; }
         .qf-paper .qf-page-end { display: none !important; }
       }
       @page ramzQuotation {
@@ -295,7 +295,7 @@ function Details() {
   const draft = quote.status === "Draft";
   const adminCanEdit = Number(actor?.id) === 1 && actorRole === "admin";
   const ownBranch = canEditQuotationOwnBranch(actor, quote.branch_id);
-  const canEdit = (draft && (editableBranch(actor) === null || ownBranch))
+  const canEdit = (draft && ((!hasSalehKhobarAccess(actor) && editableBranch(actor) === null) || ownBranch))
     || ((adminCanEdit || ownBranch) && quote.status === "Approved");
   if (action === "edit" && canEdit) return <DraftForm key={id} quote={quote} />;
   const total = quote.quotation_items.reduce(

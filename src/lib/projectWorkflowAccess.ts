@@ -1,3 +1,4 @@
+import { hasSalehKhobarAccess } from "@/lib/branchManagerEdits";
 import { getPreferredBranch } from "@/lib/branchPreference";
 import { supabase } from "@/lib/supabase";
 
@@ -29,9 +30,10 @@ export async function loadProjectWorkflowScope(mode?: ProjectWorkflowMode) {
   };
   if (!canOpenProjectWorkflows(current.role)) throw new Error("Project access denied");
   const centralAccountant = mode === "external" && current.role === "accountant";
+  const salehExternal = mode === "external" && hasSalehKhobarAccess(current);
   if (current.role !== "admin" && !centralAccountant && (!current.branch_id || !Number.isSafeInteger(current.branch_id))) {
     throw new Error("Missing branch");
   }
-  const listBranch = centralAccountant ? null : current.role === "admin" ? Number(getPreferredBranch(current)) || null : current.branch_id;
-  return { ...current, listBranch, centralAccountant };
+  const listBranch = centralAccountant || salehExternal ? null : current.role === "admin" ? Number(getPreferredBranch(current)) || null : current.branch_id;
+  return { ...current, listBranch, centralAccountant, salehExternal };
 }

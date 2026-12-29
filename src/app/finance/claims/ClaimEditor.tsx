@@ -6,6 +6,7 @@ import { allExcelRows } from "@/lib/excelExport";
 import { companyBankAccounts } from "@/lib/companyBankAccounts";
 import { financeField as field, financePanel, financePrimary, financeSecondary, money, riyadhDate } from "../finance-ui";
 import ClaimPaper from "./ClaimPaper";
+import { saudiRiyalsInWords } from "../../quotations/saudiRiyalsInWords";
 import { claimError, claimTotals, type Claim, type ClaimDocument, type ClaimInput, type ClaimItem } from "./claim-data";
 
 type Client = { id: number; client_name: string; client_number: string | null };
@@ -65,6 +66,7 @@ export default function ClaimEditor({ initial, initialBranch, fixedBranch, branc
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const totals = claimTotals(lines.map(line => Number(line.amount)), Number(vatRate), vatIncluded);
+  const totalInWords = saudiRiyalsInWords(totals.total);
   const clientId = client?.id;
   const savedBankDetails = initial?.bank_details;
   const hasLegacyBankDetails = Boolean(savedBankDetails && !bankOptions.some(bank => bank.details === savedBankDetails));
@@ -118,7 +120,7 @@ export default function ClaimEditor({ initial, initialBranch, fixedBranch, branc
     event.preventDefault();
     if (busy || preview) return;
     const selectedBranch = branches.find(item => String(item.id) === branch);
-    if (!selectedBranch || !client || !lines.length || totals.subtotal <= 0) {
+    if (!selectedBranch || !client || !lines.length || !Number.isFinite(totals.subtotal) || totals.subtotal <= 0 || !totalInWords) {
       setError("يرجى اختيار الفرع والعميل وإضافة بنود بإجمالي أكبر من صفر.");
       return;
     }
@@ -129,7 +131,7 @@ export default function ClaimEditor({ initial, initialBranch, fixedBranch, branc
       branch_id: selectedBranch.id, client_id: client.id, project_id: project ? Number(project) : null,
       claim_number: value("claim_number"), issue_date: value("issue_date"), attention: value("attention"),
       subject: value("subject"), payment_days: Number(value("payment_days")), terms: value("terms"),
-      bank_details: bankDetails, total_in_words: value("total_in_words"), vat_rate: Number(vatRate), vat_included: vatIncluded,
+      bank_details: bankDetails, total_in_words: totalInWords, vat_rate: Number(vatRate), vat_included: vatIncluded,
     };
     const items: ClaimItem[] = lines.map(line => ({
       description: line.description.trim(), permit_number: line.permit_number.trim() || null,
@@ -260,7 +262,7 @@ export default function ClaimEditor({ initial, initialBranch, fixedBranch, branc
           <dt>الضريبة</dt><dd>{money.format(totals.vat)}</dd>
           <dt className="font-bold">الإجمالي شامل الضريبة</dt><dd className="font-bold">{money.format(totals.total)}</dd>
         </dl>
-        <label className="sm:col-span-2">الإجمالي كتابةً<input className={field} name="total_in_words" maxLength={300} defaultValue={initial?.total_in_words} /></label>
+        <label className="sm:col-span-2">الإجمالي كتابةً<textarea className={field} name="total_in_words" rows={2} readOnly value={totalInWords ?? ""} /></label>
         <label>شروط إضافية<textarea className={field} name="terms" maxLength={2000} rows={3} defaultValue={initial?.terms ?? defaultTerms} /></label>
         <div>
           <label>الحساب البنكي للتحويل

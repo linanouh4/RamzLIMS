@@ -1,6 +1,7 @@
 "use client";
 
 import BackButton from "@/components/BackButton";
+import { hasSalehKhobarAccess } from "@/lib/branchManagerEdits";
 import { useUiText } from "@/lib/uiText";
 import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -162,15 +163,17 @@ export default function ProjectWorkflowView({ mode = "project" }: { mode?: "proj
       : null;
 
   const isAdmin = userRole === "admin";
+  const khobarReadOnly = mode === "external" && hasSalehKhobarAccess(currentUser) && Number(project?.branch_id) === 3;
 
-  const canCreateContract = userRole === "technical_manager" || userPermissions?.createContract === true;
+  const canCreateContract = !khobarReadOnly && (userRole === "technical_manager" || userPermissions?.createContract === true);
 
   const canAssignTask =
     userPermissions?.assignTask === true;
 
   const isLabManager = Number(currentUser?.id) === 1 && currentUser?.role === "admin";
   const isQurayyatTechnicalManager = userRole === "technical_manager" && Number(currentUser?.branch_id) === 1;
-  const canRegisterPayment = isLabManager || userRole === "accountant" || userRole === "branch_manager" || isQurayyatTechnicalManager;
+  const canRegisterPayment = !khobarReadOnly && (isLabManager || userRole === "accountant" || userRole === "branch_manager" || isQurayyatTechnicalManager);
+  const canEditExternalRequest = isAdmin || (isQurayyatTechnicalManager && Number(project?.branch_id) === 1);
 
   // =========================
   // EXTERNAL TEST REQUEST
@@ -456,6 +459,7 @@ export default function ProjectWorkflowView({ mode = "project" }: { mode?: "proj
   // =========================
 
   function openRequestEditor(request: any) {
+    if (!canEditExternalRequest) return;
     setRequestEdit({ id: request.id, updated_at: request.updated_at, sampleCode: request.sample_code ?? "" });
     setOrderNo(request.order_no ?? "");
     setRequestDate(request.request_date ?? "");
@@ -495,7 +499,7 @@ export default function ProjectWorkflowView({ mode = "project" }: { mode?: "proj
 
  async function saveExternalRequest() {
   if (savingRequest) return;
-  if (requestEdit ? !isAdmin : !canCreateContract) {
+  if (requestEdit ? !canEditExternalRequest : !canCreateContract) {
     alert(ui("ليس لديك صلاحية إنشاء عقد العميل."));
     return;
   }
@@ -820,7 +824,7 @@ export default function ProjectWorkflowView({ mode = "project" }: { mode?: "proj
   
   // TECHNICAL MANAGER REVIEW
   async function approveTechnicalManager(request: any, draft: RequestDraft) {
-    if (approvingTechnicalManager !== null) return;
+    if (khobarReadOnly || approvingTechnicalManager !== null) return;
     const validation = validateReview(draft, ui);
     if (validation) { alert(validation); return; }
     if (currentUser?.role !== "technical_manager") {
@@ -1041,9 +1045,15 @@ async function loadProject() {
     // =========================
 
     let query = supabase.from("projects").select("*").eq("id", Number(id));
+    let salehExternal = false;
     if (mode !== "project") {
       const scope = await loadProjectWorkflowScope(mode);
-      if (scope.role !== "admin" && !scope.centralAccountant) query = query.eq("branch_id", scope.branch_id);
+      salehExternal = scope.salehExternal;
+      if (salehExternal) query = query.in("branch_id", [1, 3]);
+      else if (scope.role !== "admin" && !scope.centralAccountant) query = query.eq("branch_id", scope.branch_id);
+    } else if (hasSalehKhobarAccess(currentUser)) {
+      // Extra project rows exist only to open external requests, not the Projects area.
+      query = query.eq("branch_id", 1);
     }
     const { data: projectData, error: projectError } = await query.maybeSingle();
 
@@ -1150,6 +1160,16 @@ async function loadProject() {
     // LOAD SAMPLES
     // =========================
 
+    if (salehExternal && Number(projectData.branch_id) === 3) {
+      setProject(projectData);
+      setClient(clientData);
+      setSamples([]);
+      setTasks([]);
+      setTechnicians([]);
+      await loadExternalRequests(true);
+      return;
+    }
+
     const {
       data: samplesData,
       error: samplesError,
@@ -1245,7 +1265,7 @@ async function loadProject() {
   // LOAD CONTRACTS
   // =========================
 
-  async function loadExternalRequests() {
+  async function loadExternalRequests(readOnly = khobarReadOnly) {
     const {
       data,
       error,
@@ -1305,7 +1325,7 @@ async function loadProject() {
     }
 
     setExternalRequests(data || []);
-    if (!data?.length) {
+    if (readOnly || !data?.length) {
       setExternalPayments([]);
       setDirectPayments({});
       return;
@@ -1670,10 +1690,13 @@ async function loadProject() {
               : mode === "tasks" ? t("إسناد ومتابعة المهام", "Assign & track tasks")
               : ui("Project Details")}
           </h1>
-          {mode !== "project" && <Link href={"/projects/" + id} className="ms-auto rounded-lg border bg-white px-4 py-2 text-blue-700">{t("تفاصيل المشروع", "Project details")}</Link>}
+          {mode !== "project" && !khobarReadOnly && <Link href={"/projects/" + id} className="ms-auto rounded-lg border bg-white px-4 py-2 text-blue-700">{t("تفاصيل المشروع", "Project details")}</Link>}
 
         </div>
 
+        {khobarReadOnly && <p className="mb-4 rounded-lg bg-blue-50 p-3 text-blue-900">
+          {t("فرع الخبر — عرض طلبات الاختبارات الخارجية فقط.", "Al Khobar — external requests are read-only.")}
+        </p>}
         {/* PROJECT */}
 
         <div className="bg-white rounded-xl shadow p-6 mb-6">
@@ -1737,7 +1760,7 @@ async function loadProject() {
 
             </div>
 
-            <div className="border rounded-lg p-4">
+            {!khobarReadOnly && <div className="border rounded-lg p-4">
 
               <p className="text-sm text-gray-500">
                 {ui("Samples Count")}
@@ -1747,7 +1770,7 @@ async function loadProject() {
                 {samples.length}
               </p>
 
-            </div>
+            </div>}
 
           </div>
 
@@ -1973,12 +1996,12 @@ async function loadProject() {
 
                     </div>
 
-                    {isAdmin && (
+                    {canEditExternalRequest && (
                       <div className="mt-4 flex flex-wrap gap-2">
                         <button type="button" disabled={savingRequest} onClick={() => openRequestEditor(request)}
                           className="rounded border bg-white px-4 py-2">{ui("تعديل طلب الفحص")}</button>
-                        <button type="button" disabled={savingRequest} onClick={() => void deleteExternalRequest(request)}
-                          className="rounded border border-red-300 bg-white px-4 py-2 text-red-700">{ui("حذف طلب الفحص")}</button>
+                        {isAdmin && <button type="button" disabled={savingRequest} onClick={() => void deleteExternalRequest(request)}
+                          className="rounded border border-red-300 bg-white px-4 py-2 text-red-700">{ui("حذف طلب الفحص")}</button>}
                       </div>
                     )}
 
@@ -2103,7 +2126,7 @@ async function loadProject() {
                             {request.technical_review_status === "Rejected" ? ui("المراجعة الفنية مرفوضة") : ui("بانتظار المراجعة الفنية")}
                           </p>
 
-                          {currentUser?.role === "technical_manager" && (
+                          {!khobarReadOnly && currentUser?.role === "technical_manager" && (
                             <button
                               type="button"
                               onClick={() => {
@@ -2196,7 +2219,7 @@ async function loadProject() {
 
                     <div className="flex flex-wrap gap-2 mt-5">
 
-                      {!customerApproved &&
+                      {!khobarReadOnly && !customerApproved &&
                         request.approval_token && (
 
                           <>

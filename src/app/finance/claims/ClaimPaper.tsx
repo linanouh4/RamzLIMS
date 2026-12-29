@@ -1,6 +1,7 @@
 import { money } from "../finance-ui";
 import { claimApproval, type ClaimDocument } from "./claim-data";
 import ClaimHeader from "./ClaimHeader";
+import { saudiRiyalsInWords } from "../../quotations/saudiRiyalsInWords";
 
 export default function ClaimPaper({ claim, branch, preview = false }: {
   claim: ClaimDocument;
@@ -10,6 +11,7 @@ export default function ClaimPaper({ claim, branch, preview = false }: {
   const accountantSignature = !preview && claim.accountant_approved_at ? claim.accountant_approval_signature : null;
   const labSignature = !preview && claim.admin_approved_at ? claim.admin_approval_signature : null;
   const companyStamp = !preview && claim.admin_approved_at ? claim.admin_approval_stamp : null;
+  const totalInWords = saudiRiyalsInWords(Number(claim.total)) ?? claim.total_in_words;
   const labelRow = accountantSignature || labSignature || companyStamp ? "row-start-2" : "row-start-1";
 
   return <article dir="rtl" className="space-y-5 bg-white p-4 text-slate-950 shadow-sm sm:p-8 print:p-0 print:shadow-none">
@@ -67,7 +69,7 @@ export default function ClaimPaper({ claim, branch, preview = false }: {
         <dt>ضريبة القيمة المضافة ({claim.vat_rate}٪)</dt><dd>{money.format(claim.vat_amount)}</dd>
         <dt className="font-bold">الإجمالي شامل الضريبة</dt><dd className="font-bold">{money.format(claim.total)}</dd>
       </dl>
-      {claim.total_in_words && <p><strong>الإجمالي كتابةً</strong> {claim.total_in_words}</p>}
+      {totalInWords && <p><strong>الإجمالي كتابةً: </strong>{totalInWords}</p>}
     </section>
 
     <section className="break-inside-avoid space-y-2 text-sm">

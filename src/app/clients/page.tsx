@@ -1,7 +1,7 @@
 "use client";
 
 import { getPreferredBranch } from "@/lib/branchPreference";
-import { editableBranch } from "@/lib/branchManagerEdits";
+import { editableBranch, hasSalehKhobarAccess } from "@/lib/branchManagerEdits";
 import BackButton from "@/components/BackButton";
 import ExcelDownload from "@/components/ExcelDownload";
 import { excelBranchName, excelRiyadhTime } from "@/lib/excelExport";
@@ -42,6 +42,8 @@ export default function ClientsPage() {
   const accountBranchId = currentUser?.branch_id ?? null;
   const newClientBranchId = currentRole === "admin" ? viewBranchId ?? accountBranchId : accountBranchId;
   const isQurayyatTechnicalManager = currentRole === "technical_manager" && accountBranchId === 1;
+  const saleh = hasSalehKhobarAccess(currentUser);
+  const isKhobarView = saleh && viewBranchId === 3;
   const canEdit = Boolean(currentRole) && currentRole !== "quality_manager" && (currentRole !== "technical_manager" || isQurayyatTechnicalManager);
   const canDelete = editableBranch(currentUser) === null && Boolean(currentRole) && currentRole !== "quality_manager" && currentRole !== "technical_manager";
 
@@ -123,7 +125,9 @@ export default function ClientsPage() {
        * يشاهد جميع العملاء.
        */
       const qualityBranch = getQualityBranchView(current);
-      if (qualityBranch !== null) {
+      if (hasSalehKhobarAccess(current)) {
+        query = query.in("branch_id", [1, 3]);
+      } else if (qualityBranch !== null) {
         query = query.eq("branch_id", qualityBranch);
         setViewBranchId(qualityBranch);
       } else if (
@@ -292,6 +296,7 @@ export default function ClientsPage() {
   }
 
   function addNewClient() {
+    if (isKhobarView) return;
     setSelectedClient(null);
     setOpenModal(true);
   }
@@ -350,7 +355,9 @@ export default function ClientsPage() {
     ? normalizeClientSearchDigits(rawNumberSearch)
     : "";
 
-  const filteredClients = clients.filter(
+  const scopedClients = saleh && viewBranchId !== null
+    ? clients.filter(client => Number(client.branch_id) === viewBranchId) : clients;
+  const filteredClients = scopedClients.filter(
     (client) => {
       const search =
         normalizeClientName(searchTerm);
@@ -402,7 +409,7 @@ export default function ClientsPage() {
   }
 
   const activeClients =
-    clients.filter(
+    scopedClients.filter(
       (client) =>
         (client.status || "Active") ===
         "Active"
@@ -434,7 +441,8 @@ export default function ClientsPage() {
                 {language === "ar" ? "العملاء" : "Clients"}
                 {viewBranchId !== null && (
                   <span className="ms-2 text-sm">
-                    {getQualityBranchView(currentUser) === null
+                    {saleh ? (viewBranchId === 3 ? tr("فرع الخبر", "Al Khobar Branch") : tr("فرع القريات", "Al Qurayyat Branch"))
+                      : getQualityBranchView(currentUser) === null
                       ? `${tr("الفرع رقم", "Branch")} ${viewBranchId}`
                       : viewBranchId === 4 ? tr("فرع سكاكا", "Sakaka Branch") : tr("فرع القريات", "Al Qurayyat Branch")}
                   </span>
@@ -451,12 +459,21 @@ export default function ClientsPage() {
           </div>
 
           <div className="flex flex-wrap items-start gap-2">
+            {saleh && <label className="text-sm font-medium">
+              {tr("الفرع", "Branch")}
+              <select className="ms-2 rounded-lg border bg-white p-2" value={viewBranchId ?? ""}
+                onChange={event => setViewBranchId(event.target.value ? Number(event.target.value) : null)}>
+                <option value="">{tr("القريات والخبر", "Al Qurayyat and Al Khobar")}</option>
+                <option value="1">{tr("القريات", "Al Qurayyat")}</option>
+                <option value="3">{tr("الخبر", "Al Khobar")}</option>
+              </select>
+            </label>}
             <ExcelDownload file="clients" sheets={clientSheets} disabled={loading || filteredClients.length === 0} />
             <button
-              hidden={currentRole === "quality_manager"} onClick={addNewClient}
+              hidden={currentRole === "quality_manager" || isKhobarView} onClick={addNewClient}
               className="bg-blue-700 hover:bg-blue-800 text-white px-6 py-3 rounded-lg font-semibold"
             >
-              {language === "ar" ? "+ إضافة عميل" : "+ Add Client"}
+              {saleh ? tr("+ إضافة عميل بالقريات", "+ Add client in Al Qurayyat") : tr("+ إضافة عميل", "+ Add Client")}
             </button>
           </div>
 
@@ -471,7 +488,7 @@ export default function ClientsPage() {
             </p>
 
             <p className="text-2xl font-bold">
-              {clients.length}
+              {scopedClients.length}
             </p>
           </div>
 
@@ -605,6 +622,9 @@ export default function ClientsPage() {
 
                         <td className="p-4 font-medium">
                           {client.client_name}
+                          {saleh && <span className="block text-xs text-gray-500">
+                            {Number(client.branch_id) === 3 ? tr("الخبر · عرض فقط", "Al Khobar · View only") : tr("القريات", "Al Qurayyat")}
+                          </span>}
                         </td>
 
                         <td className="p-4">

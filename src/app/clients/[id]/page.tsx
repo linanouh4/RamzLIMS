@@ -1,6 +1,7 @@
 "use client";
 
 import BackButton from "@/components/BackButton";
+import { hasSalehKhobarAccess } from "@/lib/branchManagerEdits";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -40,6 +41,7 @@ export default function ClientDetailsPage() {
 
   const [client, setClient] = useState<any>(null);
   const [samples, setSamples] = useState<any[]>([]);
+  const [khobarReadOnly, setKhobarReadOnly] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -158,6 +160,13 @@ export default function ClientDetailsPage() {
       // =========================
       // LOAD SAMPLES
       // =========================
+      const readOnly = hasSalehKhobarAccess(current) && Number(clientData.branch_id) === 3;
+      setKhobarReadOnly(readOnly);
+      if (readOnly) {
+        setClient(clientData);
+        setSamples([]);
+        return;
+      }
 
       const {
         data: samplesData,
@@ -297,7 +306,9 @@ export default function ClientDetailsPage() {
 
         </div>
 
-        <div className="bg-white rounded-xl shadow p-6">
+        {khobarReadOnly ? <p className="rounded-lg bg-blue-50 p-3 text-blue-900">
+          {tr("فرع الخبر — عرض بيانات العميل فقط.", "Al Khobar — client details only.")}
+        </p> : <div className="bg-white rounded-xl shadow p-6">
 
           <div className="flex items-center justify-between mb-4">
 
@@ -363,7 +374,7 @@ export default function ClientDetailsPage() {
 
           )}
 
-        </div>
+        </div>}
 
       </div>
     </ProtectedRoute>
