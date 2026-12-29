@@ -79,7 +79,7 @@ export function claimError(error: unknown) {
 }
 
 export function claimTotals(amounts: number[], vatRate: number, vatIncluded: boolean) {
-  const enteredCents = amounts.reduce((total, amount) => total + Math.round(amount * 100), 0);
+  const enteredCents = amounts.reduce((total, amount) => total + Math.round(Math.round(amount * 10000) / 100), 0);
   const rateBasisPoints = Math.round(vatRate * 100);
   if (vatIncluded) {
     const divisor = 10000 + rateBasisPoints;

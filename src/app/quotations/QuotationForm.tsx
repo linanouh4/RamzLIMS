@@ -7,7 +7,7 @@ import { quotationLineAmount, quotationAmounts, defaultCustomerResponsibilities,
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
-import { canEditQuotationOwnBranch, editableBranch } from "@/lib/branchManagerEdits";
+import { canEditQuotationOwnBranch, editableBranch, hasSalehKhobarAccess } from "@/lib/branchManagerEdits";
 import { getSavedUser } from "@/lib/auth";
 import { getPreferredBranch, savePreferredBranch } from "@/lib/branchPreference";
 import { supabase } from "@/lib/supabase";
@@ -99,9 +99,10 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
   const role = user?.role?.trim().toLowerCase();
   const approved = quote?.status === "Approved";
   const admin = role === "admin" && Number(user?.id) === 1;
+  const saleh = hasSalehKhobarAccess(user);
   const canWriteDraft = admin || role === "branch_manager" || role === "accountant" || role === "technical_manager";
   const canCreate = approved ? admin || canEditQuotationOwnBranch(user, quote?.branch_id)
-    : canWriteDraft && (!quote || editableBranch(user) === null || canEditQuotationOwnBranch(user, quote.branch_id));
+    : canWriteDraft && (!quote || (!saleh && editableBranch(user) === null) || canEditQuotationOwnBranch(user, quote.branch_id));
 
   const [lines, setLines] = useState<Line[]>(() => quote
     ? quote.quotation_items.map((item, index) => ({
@@ -114,9 +115,9 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
         saac_scope_status: item.saac_scope_status ?? "",
       }))
     : [newLine(1)]);
-  const canSelectBranch = !quote && admin;
+  const canSelectBranch = !quote && (admin || saleh);
   const needsNumberingClient = !quote && canCreate && !canSelectBranch && user?.branch_id == null;
-  const [branchId, setBranchId] = useState(() => getPreferredBranch(user));
+  const [branchId, setBranchId] = useState(() => saleh ? "" : getPreferredBranch(user));
   const [branches, setBranches] = useState<{ id: number; name: string }[]>([]);
   const [branchLoadFailed, setBranchLoadFailed] = useState(false);
   const [numberingClients, setNumberingClients] = useState<
@@ -126,6 +127,10 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
 
   useEffect(() => {
     if (!canSelectBranch) return;
+    if (saleh) {
+      setBranches([{ id: 1, name: "فرع القريات" }, { id: 3, name: "فرع الخبر" }]);
+      return;
+    }
     let active = true;
     void supabase.from("branches").select("id,name").order("name").then(({ data, error }) => {
       if (!active) return;
@@ -133,7 +138,7 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
       else setBranches(data ?? []);
     });
     return () => { active = false; };
-  }, [canSelectBranch]);
+  }, [canSelectBranch, saleh]);
 
   useEffect(() => {
     if (!needsNumberingClient) return;
@@ -230,7 +235,7 @@ export default function DraftForm({ quote }: { quote?: SavedQuote }) {
       });
       if (saveError) throw new Error(saveError.message);
       if (data == null) throw new Error(ui("تعذر تأكيد رقم المسودة. يرجى التحقق من قائمة عروض الأسعار."));
-      if (selectedBranch) savePreferredBranch(String(selectedBranch.id), user);
+      if (selectedBranch && !saleh) savePreferredBranch(String(selectedBranch.id), user);
       router.replace("/quotations");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : ui("تعذر حفظ المسودة."));

@@ -1,6 +1,6 @@
 "use client";
 
-import { canEditQuotationOwnBranch, editableBranch } from "@/lib/branchManagerEdits";
+import { canEditQuotationOwnBranch, editableBranch, hasSalehKhobarAccess } from "@/lib/branchManagerEdits";
 import { getPreferredBranch } from "@/lib/branchPreference";
 import BackButton from "@/components/BackButton";
 import ExcelDownload from "@/components/ExcelDownload";
@@ -26,11 +26,15 @@ type Quote = {
   status: string;
 };
 
-function quotationsQuery(user: ReturnType<typeof getSavedUser>) {
+function quotationsQuery(user: ReturnType<typeof getSavedUser>, salehBranch: number | null = null) {
   const query = supabase.from("quotations")
     .select("id,draft_version,quote_no,quote_date,customer_name,subject,status,branch_id,contact_person,mobile,email,project_name,city,region,approved_at,vat_mode")
     .order("quote_date", { ascending: false }).order("id", { ascending: false });
 
+  if (hasSalehKhobarAccess(user)) {
+    return salehBranch === 1 || salehBranch === 3
+      ? query.eq("branch_id", salehBranch) : query.in("branch_id", [1, 3]);
+  }
   const qualityBranch = getQualityBranchView(user);
   if (qualityBranch !== null) return query.eq("branch_id", qualityBranch);
   const ownBranch = editableBranch(user);
@@ -50,6 +54,8 @@ function QuotationList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const actor = getSavedUser();
+  const saleh = hasSalehKhobarAccess(actor);
+  const [salehBranch, setSalehBranch] = useState<number | null>(null);
   const canDelete = Number(actor?.id) === 1 && actor?.role.trim().toLowerCase() === "admin";
   const [deleting, setDeleting] = useState<number | null>(null);
 
@@ -97,7 +103,7 @@ function QuotationList() {
           return;
         }
 
-        const { data, error: queryError } = await quotationsQuery(user);
+        const { data, error: queryError } = await quotationsQuery(user, salehBranch);
 
         if (queryError) throw queryError;
         if (active) setQuotes(data ?? []);
@@ -110,11 +116,11 @@ function QuotationList() {
 
     void load();
     return () => { active = false; };
-  }, [attempt]);
+  }, [attempt, salehBranch]);
 
   async function quoteSheets() {
     const user = getSavedUser();
-    const query = quotationsQuery(user);
+    const query = quotationsQuery(user, salehBranch);
     const quoteRows = await allExcelRows((from, to) => query.range(from, to));
     const [branchName, lines] = await Promise.all([
       excelBranchName(language === "ar"),
@@ -189,6 +195,15 @@ function QuotationList() {
               {ui("إنشاء عرض سعر")}
             </Link>
           )}
+          {saleh && <label className="text-sm font-medium">
+            {language === "ar" ? "الفرع" : "Branch"}
+            <select className="ms-2 rounded-lg border bg-white p-2" value={salehBranch ?? ""}
+              onChange={event => setSalehBranch(event.target.value ? Number(event.target.value) : null)}>
+              <option value="">{language === "ar" ? "القريات والخبر" : "Al Qurayyat and Al Khobar"}</option>
+              <option value="1">{language === "ar" ? "القريات" : "Al Qurayyat"}</option>
+              <option value="3">{language === "ar" ? "الخبر" : "Al Khobar"}</option>
+            </select>
+          </label>}
           <ExcelDownload file="quotations" sheets={quoteSheets} disabled={loading || Boolean(error) || quotes.length === 0} />
           <BackButton href="/dashboard" />
         </header>
@@ -223,7 +238,11 @@ function QuotationList() {
               <tbody>
                 {quotes.map(quote => (
                   <tr key={quote.id} className="border-b last:border-0">
-                    <td className="p-3"><bdi>{quote.quote_no}</bdi></td>
+                    <td className="p-3"><bdi>{quote.quote_no}</bdi>
+                      {saleh && <span className="block text-xs text-slate-500">
+                        {Number(quote.branch_id) === 3 ? (language === "ar" ? "الخبر" : "Al Khobar") : (language === "ar" ? "القريات" : "Al Qurayyat")}
+                      </span>}
+                    </td>
                     <td className="whitespace-nowrap p-3"><bdi>{quote.quote_date}</bdi></td>
                     <td className="p-3">{quote.customer_name}</td>
                     <td className="p-3">{quote.subject}</td>
@@ -236,7 +255,7 @@ function QuotationList() {
                         <Link href={"/quotations/" + quote.id}>{ui("عرض")}</Link>
                         <Link href={"/quotations/" + quote.id + "?action=print"}>{ui("طباعة")}</Link>
                         {(canDelete || (quote.status === "Approved" && canEditQuotationOwnBranch(actor, quote.branch_id))
-                          || (quote.status === "Draft" && actor?.role !== "quality_manager")) && (
+                          || (quote.status === "Draft" && actor?.role !== "quality_manager" && (!saleh || canEditQuotationOwnBranch(actor, quote.branch_id)))) && (
                           <Link href={"/quotations/" + quote.id + "?action=edit"}>{ui("تعديل")}</Link>
                         )}
                         {canDelete && (

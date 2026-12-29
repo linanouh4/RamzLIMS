@@ -187,8 +187,48 @@ export default function QuotationPaper({ quote, total }: { quote: SavedQuote; to
         @media screen and (max-width: 480px) {
           .qf-recipient-line { padding-inline-end: 0; }
         }
+        .qf-certificates { margin-top: 6mm; }
+        .qf-certificate-heading { text-align: center; }
+        .qf-certificate-sheet {
+          margin: 6mm auto;
+          width: min(100%, 194mm);
+          text-align: center;
+        }
+        .qf-certificate-sheet img {
+          display: block;
+          width: 100%;
+          height: auto;
+          object-fit: contain;
+        }
+        .qf-certificate-sheet figcaption { font-size: 9pt; margin: 2mm 0; }
         @media print {
           @page { size: A4 portrait; margin: 10mm 12mm; }
+          @page ramzCertificatePortrait { size: A4 portrait; margin: 8mm; }
+          @page ramzCertificateLandscape { size: A4 landscape; margin: 8mm; }
+          .qf-paper .qf-certificates { margin: 0; padding: 0; }
+          .qf-paper .qf-certificate-heading,
+          .qf-paper .qf-certificate-sheet figcaption { display: none; }
+          .qf-paper .qf-certificate-sheet {
+            page: ramzCertificatePortrait;
+            break-before: page;
+            break-inside: avoid;
+            box-sizing: border-box;
+            margin: 0 auto;
+            padding: 0;
+            width: 193mm;
+            max-width: 100%;
+            height: 279mm;
+          }
+          .qf-paper .qf-certificate-sheet[data-orientation="landscape"] {
+            page: ramzCertificateLandscape;
+            width: 280mm;
+            height: 192mm;
+          }
+          .qf-paper .qf-certificate-sheet img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+          }
           .qf-paper { font-size: 10pt; line-height: 1.22; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
           .qf-paper p { margin: .15em 0; }
           .qf-paper .qf-quote-meta { margin: 1.5mm 0; font-size: 10pt; }
@@ -214,6 +254,7 @@ export default function QuotationPaper({ quote, total }: { quote: SavedQuote; to
         }
       `}</style>
 
+      <div className="qf-quotation-document">
       <table className="qf-stamped-document" dir="rtl">
         <thead><tr><td><QuotationHeader /></td></tr></thead>
         <tbody><tr><td>
@@ -325,51 +366,6 @@ export default function QuotationPaper({ quote, total }: { quote: SavedQuote; to
       </div>
         </td></tr></tbody>
 </table>
-      {certificates.length > 0 && (
-        <section style={{
-          marginTop: "5mm",
-          paddingTop: "3mm",
-          borderTop: "1px solid #14324e",
-          breakInside: "avoid"
-        }}>
-          <h2 style={{ textAlign: "center" }}>
-            التراخيص والاعتمادات | Licenses & Certifications
-          </h2>
-          <div style={{
-            display: "flex",
-            justifyContent: "center",
-            flexWrap: "wrap",
-            alignItems: "start",
-            gap: "4mm"
-          }}>
-            {certificates.map(certificate => (
-              <figure key={certificate.src} style={{
-                width: "55mm",
-                maxWidth: "100%",
-                margin: 0,
-                textAlign: "center",
-                breakInside: "avoid"
-              }}>
-                <img
-                  src={certificate.src}
-                  alt={certificate.title}
-                  style={{
-                    width: "100%",
-                    height: "55mm",
-                    objectFit: "contain"
-                  }}
-                />
-                <figcaption style={{ fontSize: "8pt" }}>
-                  {certificate.title}
-                </figcaption>
-              </figure>
-            ))}
-          </div>
-          <p style={{ textAlign: "center", fontSize: "8pt" }}>
-            تخضع التراخيص والاعتمادات لنطاق كل شهادة والفرع المحدد فيها.
-          </p>
-        </section>
-      )}
       <div className="qf-page-end">
       <footer className="qf-contact" dir="rtl">
         <style>{`
@@ -430,6 +426,19 @@ export default function QuotationPaper({ quote, total }: { quote: SavedQuote; to
           }
         }
       `}</style>
+      </div>
+      {certificates.length > 0 && (
+        <section className="qf-certificates" aria-label="التراخيص والاعتمادات">
+          <h2 className="qf-certificate-heading">التراخيص والاعتمادات | Licenses & Certifications</h2>
+          {certificates.map(certificate => (
+            <figure key={certificate.src} className="qf-certificate-sheet"
+              data-orientation={certificate.src.endsWith("saac-qurayyat.webp") ? "landscape" : "portrait"}>
+              <img src={certificate.src} alt={certificate.title} />
+              <figcaption>{certificate.title}</figcaption>
+            </figure>
+          ))}
+        </section>
+      )}
     </article>
   );
 }

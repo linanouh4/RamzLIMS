@@ -67,6 +67,8 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
   const [projectSearch, setProjectSearch] = useState("");
   const [projectLimit, setProjectLimit] = useState(8);
   const [canCreate, setCanCreate] = useState(false);
+  const [salehExternal, setSalehExternal] = useState(false);
+  const [selectedBranch, setSelectedBranch] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -84,6 +86,7 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
     setEntries([]);
     setProjectLimit(8);
     setCanCreate(false);
+    setSalehExternal(false);
     setRecordsLoading(true);
     setPage(1);
     void (async () => {
@@ -92,12 +95,14 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
       try {
         const scope = await loadProjectWorkflowScope(mode);
         if (!active) return;
+        setSalehExternal(scope.salehExternal);
         setCanCreate(external
           ? scope.role !== "accountant" && (scope.role === "technical_manager" || hasPermission(scope.role, "createContract"))
           : hasPermission(scope.role, "assignTask"));
         stage = "PROJECTS";
         let query = supabase.from("projects").select("*").order("id", { ascending: false });
-        if (scope.listBranch !== null) query = query.eq("branch_id", scope.listBranch);
+        if (scope.salehExternal) query = query.in("branch_id", [1, 3]);
+        else if (scope.listBranch !== null) query = query.eq("branch_id", scope.listBranch);
         const projectRows = await allExcelRows<Project>((from, to) => query.range(from, to));
         if (!active) return;
         setProjects(projectRows);
@@ -109,7 +114,7 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
         try {
           clients = await excelRowsForIds<{ id: number; client_name: string | null; client_number: string | number | null }>(clientIds, (ids, from, to) => {
             let clientQuery = supabase.from("clients").select("id,client_name,client_number").in("id", ids).order("id");
-            if (scope.role !== "admin" && !scope.centralAccountant) clientQuery = clientQuery.eq("branch_id", scope.branch_id);
+            if (scope.role !== "admin" && !scope.centralAccountant && !scope.salehExternal) clientQuery = clientQuery.eq("branch_id", scope.branch_id);
             return clientQuery.range(from, to);
           });
         } catch (failure) {
@@ -181,11 +186,12 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
 
   const byId = useMemo(() => new Map(projects.map(row => [Number(row.id), row])), [projects]);
   const projectText = (p: Project) => [p.project_name, p.project_number, p.client_name, p.client_number].filter(Boolean).join(" — ") || "#" + p.id;
-  const projectOptions = projects.filter(p => containsWords(projectText(p), projectSearch));
+  const inSelectedBranch = (p: Project | undefined) => !salehExternal || selectedBranch === null || Number(p?.branch_id) === selectedBranch;
+  const projectOptions = projects.filter(p => inSelectedBranch(p) && containsWords(projectText(p), projectSearch));
   const createLabel = external ? t("+ إنشاء طلب اختبار خارجي", "+ New external test request") : t("+ إسناد مهمة", "+ Assign task");
   const matches = entries.filter(row => {
     const project = byId.get(Number(row.projectId));
-    return containsWords([row.number, row.name, row.status, ui(row.status), ...row.details, ...row.details.map(v => ui(v)), project ? projectText(project) : ""].join(" "), search);
+    return inSelectedBranch(project) && containsWords([row.number, row.name, row.status, ui(row.status), ...row.details, ...row.details.map(v => ui(v)), project ? projectText(project) : ""].join(" "), search);
   });
   const pageSize = 25;
   const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
@@ -199,6 +205,15 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
         <h1 className="text-2xl font-bold text-blue-900 sm:text-3xl">
           {external ? t("طلبات الاختبارات الخارجية", "External test requests") : t("إسناد ومتابعة المهام", "Assign & track tasks")}
         </h1>
+        {salehExternal && <label className="text-sm font-medium">
+          {t("الفرع", "Branch")}
+          <select className="ms-2 rounded-lg border bg-white p-2" value={selectedBranch ?? ""}
+            onChange={event => { setSelectedBranch(event.target.value ? Number(event.target.value) : null); setProjectLimit(8); setPage(1); }}>
+            <option value="">{t("القريات والخبر", "Al Qurayyat and Al Khobar")}</option>
+            <option value="1">{t("القريات", "Al Qurayyat")}</option>
+            <option value="3">{t("الخبر", "Al Khobar")}</option>
+          </select>
+        </label>}
         <button type="button" onClick={() => setRevision(value => value + 1)} disabled={loading || recordsLoading}
           className="ms-auto rounded-lg border bg-white px-4 py-2 disabled:opacity-50">{t("تحديث", "Refresh")}</button>
       </header>
@@ -208,7 +223,7 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
           <p className="mt-2 font-mono text-sm" dir="ltr">{error}</p>
         </div> : <>
           <section className="mb-6 rounded-xl bg-white p-5 shadow">
-            <h2 className="mb-2 text-lg font-bold">{canCreate ? (external ? t("إنشاء طلب اختبار خارجي", "Create external test request") : t("إسناد مهمة لفني", "Assign a task to a technician")) : t("فتح سجلات مشروع", "Open project records")}</h2>
+            <h2 className="mb-2 text-lg font-bold">{canCreate && (!salehExternal || selectedBranch !== 3) ? (external ? t("إنشاء طلب اختبار خارجي", "Create external test request") : t("إسناد مهمة لفني", "Assign a task to a technician")) : t("فتح سجلات مشروع", "Open project records")}</h2>
             <label className="block text-sm font-medium">{t("ابحث باسم العميل أو المشروع أو الرقم", "Search client, project or number")}
               <input value={projectSearch} onChange={event => { setProjectSearch(event.target.value); setProjectLimit(8); }}
                 className="mt-1 block w-full rounded-lg border p-3" placeholder={t("اكتب اسم العميل أو المشروع", "Type client or project name")} />
@@ -218,10 +233,13 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
               {projectOptions.slice(0, projectLimit).map(project => <div key={project.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
                 <div className="min-w-0 flex-1">
                   <strong className="block break-words">{project.project_name || "#" + project.id}</strong>
+                  {salehExternal && <span className="text-xs text-slate-500">
+                    {Number(project.branch_id) === 3 ? t("الخبر · عرض فقط", "Al Khobar · View only") : t("القريات", "Al Qurayyat")}
+                  </span>}
                   <p className="break-words text-sm text-slate-600">{[project.client_name, project.project_number, project.client_number].filter(Boolean).join(" — ") || t("بيانات العميل غير متاحة", "Client details unavailable")}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {canCreate && <Link href={base + "/" + project.id + (external ? "#new-request" : "#new-task")} className="rounded-lg bg-blue-700 px-4 py-2 text-center font-medium text-white">{createLabel}</Link>}
+                  {canCreate && (!salehExternal || Number(project.branch_id) === 1) && <Link href={base + "/" + project.id + (external ? "#new-request" : "#new-task")} className="rounded-lg bg-blue-700 px-4 py-2 text-center font-medium text-white">{createLabel}</Link>}
                   <Link href={base + "/" + project.id} className="rounded-lg border px-4 py-2 text-blue-700">{t("عرض", "View")}</Link>
                 </div>
               </div>)}
@@ -251,7 +269,11 @@ function WorkflowIndex({ mode }: { mode: ProjectWorkflowMode }) {
                       <td className="p-3 font-semibold">{row.number}</td><td className="p-3">{row.name || "—"}
                         {!external && row.details[0] && <span className="mt-1 block text-xs text-slate-500">{t("الفني:", "Technician:")} {row.details[0]}</span>}
                       </td>
-                      <td className="p-3">{project ? projectText(project) : "—"}</td>
+                      <td className="p-3">{project ? projectText(project) : "—"}
+                        {salehExternal && project && <span className="block text-xs text-slate-500">
+                          {Number(project.branch_id) === 3 ? t("الخبر", "Al Khobar") : t("القريات", "Al Qurayyat")}
+                        </span>}
+                      </td>
                       <td className="p-3">{external ? <>
                         <div>{t("العميل:", "Client:")} {row.status ? ui(row.status) : "—"}</div>
                         <div className="text-xs text-slate-500">{t("الفني:", "Technical:")} {row.details[0] ? ui(row.details[0]) : "—"}</div>

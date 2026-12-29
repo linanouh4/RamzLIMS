@@ -1,6 +1,8 @@
 "use client";
 
 import BackButton from "@/components/BackButton";
+import { hasSalehKhobarAccess } from "@/lib/branchManagerEdits";
+import RenameKhobarClientButton from "@/components/RenameKhobarClientButton";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -40,6 +42,7 @@ export default function ClientDetailsPage() {
 
   const [client, setClient] = useState<any>(null);
   const [samples, setSamples] = useState<any[]>([]);
+  const [khobarReadOnly, setKhobarReadOnly] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -158,6 +161,13 @@ export default function ClientDetailsPage() {
       // =========================
       // LOAD SAMPLES
       // =========================
+      const readOnly = hasSalehKhobarAccess(current) && Number(clientData.branch_id) === 3;
+      setKhobarReadOnly(readOnly);
+      if (readOnly) {
+        setClient(clientData);
+        setSamples([]);
+        return;
+      }
 
       const {
         data: samplesData,
@@ -255,9 +265,12 @@ export default function ClientDetailsPage() {
 
             </div>
 
-            <span className="px-3 py-1 rounded-full text-sm text-white bg-green-600">
-              {clientStatusLabel(client.status)}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {khobarReadOnly && <RenameKhobarClientButton clientId={Number(client.id)} clientName={String(client.client_name)} onSaved={loadClient} />}
+              <span className="px-3 py-1 rounded-full text-sm text-white bg-green-600">
+                {clientStatusLabel(client.status)}
+              </span>
+            </div>
 
           </div>
 
@@ -297,7 +310,9 @@ export default function ClientDetailsPage() {
 
         </div>
 
-        <div className="bg-white rounded-xl shadow p-6">
+        {khobarReadOnly ? <p className="rounded-lg bg-blue-50 p-3 text-blue-900">
+          {tr("فرع الخبر — يمكنك تعديل اسم العميل فقط، دون تغيير بياناته الأخرى.", "Al Khobar — you can edit the client name only.")}
+        </p> : <div className="bg-white rounded-xl shadow p-6">
 
           <div className="flex items-center justify-between mb-4">
 
@@ -363,7 +378,7 @@ export default function ClientDetailsPage() {
 
           )}
 
-        </div>
+        </div>}
 
       </div>
     </ProtectedRoute>
