@@ -108,6 +108,7 @@ const groups = [
   ] },
   { title: t("الجودة", "Quality Management"), links: [
     ["/quality-files", "▧", t("ملفات الجودة", "Quality files"), leadAdmin || permitted("quality_manager", "technical_manager")],
+    ["/compliance", "✓", t("نظام الجودة والامتثال", "Quality & compliance"), leadAdmin || permitted("quality_manager", "technical_manager", "branch_manager", "lab_manager")],
     ["/employee-competence", "▤", t("كفاءة الموظف", "Employee competence"), Boolean(role)],
   ] },
   { title: t("المالية", "Finance"), links: [
